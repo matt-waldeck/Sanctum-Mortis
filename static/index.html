@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iron Vigil</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<section id="login" class="screen centred">
+  <form id="login-form" class="panel arch">
+    <h1>Iron Vigil</h1>
+    <p class="motto">The citadel stands, or all is ash.</p>
+    <label for="name">Name, soldier</label>
+    <input id="name" maxlength="16" minlength="2" autocomplete="off" required autofocus>
+    <button class="primary">Enlist</button>
+    <p id="login-error" class="error" role="alert"></p>
+  </form>
+</section>
+
+<section id="lobby" class="screen centred" hidden>
+  <div class="panel wide">
+    <h2>War rooms</h2>
+    <p class="muted">Serving as <b id="who"></b>. Join comrades or open a front of your own.</p>
+    <ul id="rooms" class="list"></ul>
+    <button id="create" class="primary">Open a war room</button>
+  </div>
+</section>
+
+<section id="room" class="screen centred" hidden>
+  <div class="panel wide">
+    <h2 id="room-title"></h2>
+    <p class="muted">Up to 6 defenders. A new battlefield is generated when the host begins.</p>
+    <ul id="room-players" class="list"></ul>
+    <div class="row">
+      <label for="difficulty" class="host-only">Difficulty</label>
+      <select id="difficulty" class="host-only">
+        <option value="recruit">Recruit</option>
+        <option value="veteran" selected>Veteran</option>
+        <option value="martyr">Martyr</option>
+      </select>
+      <button id="start" class="primary host-only">Begin the battle</button>
+      <span id="room-wait" class="muted">Waiting for the host to begin.</span>
+      <button class="leave">Leave</button>
+    </div>
+    <div id="room-chat"></div>
+  </div>
+</section>
+
+<section id="game" class="screen" hidden>
+  <header id="hud">
+    <div class="stat"><span>Citadel</span><b id="lives"></b></div>
+    <div class="stat"><span>Wave</span><b id="wave"></b></div>
+    <div class="stat"><span>Requisition</span><b id="req"></b></div>
+    <div id="world"></div>
+    <button id="call" title="Space"></button>
+  </header>
+  <main>
+    <div id="field">
+      <canvas id="canvas" aria-label="Battlefield"></canvas>
+      <div id="end" class="panel" hidden>
+        <h2 id="end-title"></h2>
+        <p id="end-text"></p>
+        <table id="end-table"></table>
+        <div class="row">
+          <button id="again" class="primary">New battle, new map</button>
+          <span id="end-wait" class="muted">The host can start a new battle.</span>
+          <button class="leave">Leave</button>
+        </div>
+      </div>
+    </div>
+    <aside>
+      <div id="armoury"></div>
+      <button id="strike"></button>
+      <div id="selected" class="box"></div>
+      <div id="allies" class="box"></div>
+      <div id="game-chat">
+        <div id="chat">
+          <div id="chat-log" aria-live="polite"></div>
+          <form id="chat-form"><input id="chat-input" maxlength="200" placeholder="Vox message (Enter)" autocomplete="off"></form>
+        </div>
+      </div>
+      <p class="muted small">Keys: 1-6 build, U upgrade, X dismantle, T targeting, Q orbital strike, Space call wave, Esc cancel. Shift-click places several.</p>
+      <button class="leave">Leave battle</button>
+    </aside>
+  </main>
+</section>
+
+<div id="toast" role="status"></div>
+<div id="offline" hidden><div class="panel"><h2>Vox link lost</h2><p id="offline-text">Reconnecting...</p><button id="reload">Reload</button></div></div>
+
+<script src="app.js"></script>
+</body>
+</html>

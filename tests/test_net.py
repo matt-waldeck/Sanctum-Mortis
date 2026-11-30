@@ -1,0 +1,180 @@
+"""Runs the real server on a local port and talks to it over real WebSockets."""
+import asyncio
+import base64
+import json
+import os
+import struct
+import unittest
+
+from server.lobby import Lobby
+from server.web import Server, accept_key
+
+
+class Client:
+    @classmethod
+    async def open(cls, port, name=None):
+        self = cls()
+        self.reader, self.writer = await asyncio.open_connection("127.0.0.1", port)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.writer.write((f"GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                           f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        head = await self.reader.readuntil(b"\r\n\r\n")
+        assert b"101" in head and accept_key(key).encode() in head
+        if name:
+            self.send(t="hello", name=name)
+        return self
+
+    def send_raw(self, payload, opcode=1):
+        mask, n = os.urandom(4), len(payload)
+        head = bytes([0x80 | opcode, 0x80 | n]) if n < 126 else bytes([0x80 | opcode, 0xFE]) + struct.pack("!H", n)
+        self.writer.write(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+
+    def send(self, **msg):
+        self.send_raw(json.dumps(msg).encode())
+
+    async def frame(self):
+        b1, b2 = await self.reader.readexactly(2)
+        n = b2 & 0x7F
+        if n == 126:
+            n = struct.unpack("!H", await self.reader.readexactly(2))[0]
+        elif n == 127:
+            n = struct.unpack("!Q", await self.reader.readexactly(8))[0]
+        return b1 & 0x0F, await self.reader.readexactly(n)
+
+    async def expect(self, kind, where=lambda m: True):
+        async def find():
+            while True:
+                opcode, data = await self.frame()
+                if opcode == 1:
+                    msg = json.loads(data)
+                    if msg["t"] == kind and where(msg):
+                        return msg
+        return await asyncio.wait_for(find(), 5)
+
+    def close(self):
+        self.writer.close()
+
+
+class NetTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.lobby = Lobby()
+        self.server = await asyncio.start_server(Server(self.lobby).handle, "127.0.0.1", 0, limit=16384)
+        self.port = self.server.sockets[0].getsockname()[1]
+        self.clients = []
+
+    async def asyncTearDown(self):
+        for c in self.clients:
+            c.close()
+        await asyncio.sleep(0.05)
+        for room in list(self.lobby.rooms.values()):
+            room.stop()
+        self.server.close()
+
+    async def client(self, name=None):
+        c = await Client.open(self.port, name)
+        self.clients.append(c)
+        if name:
+            await c.expect("welcome")
+        return c
+
+    async def http(self, path):
+        reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
+        writer.write(f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+        data = await reader.read()
+        writer.close()
+        return data
+
+    async def test_static_files_and_no_traversal(self):
+        for path in ("/", "/app.js", "/style.css", "/healthz"):
+            self.assertTrue((await self.http(path)).startswith(b"HTTP/1.1 200"), path)
+        for path in ("/../server/lobby.py", "/%2e%2e/Dockerfile", "/server/web.py"):
+            self.assertTrue((await self.http(path)).startswith(b"HTTP/1.1 404"), path)
+
+    async def test_names_are_validated_and_unique(self):
+        await self.client("Ann")
+        other = await self.client()
+        for bad in ("a", "x" * 17, "<script>", "ann", None):
+            other.send(t="hello", name=bad)
+            await other.expect("error")
+
+    async def test_two_players_share_a_battle_and_rejoin(self):
+        ann, bob = await self.client("Ann"), await self.client("Bob")
+        ann.send(t="create")
+        room = (await ann.expect("room"))["id"]
+        bob.send(t="join", room=room)
+        await bob.expect("room")
+        bob.send(t="start")
+        self.assertIn("host", (await bob.expect("error"))["msg"])
+        ann.send(t="start", difficulty="veteran")
+        first = (await ann.expect("start"))["map"]
+        self.assertEqual(first, (await bob.expect("start"))["map"])
+
+        tiles = first["tiles"]
+        x, y = next((x, y) for y, row in enumerate(tiles) for x, c in enumerate(row) if c == ".")
+        bob.send(t="build", kind="sentry", x=x, y=y)
+        state = await ann.expect("state", lambda m: m["towers"])
+        self.assertEqual(state["towers"][0][5], "Bob")
+
+        ann.send(t="call")
+        await bob.expect("state", lambda m: m["enemies"])
+
+        bob.close()
+        await ann.expect("state", lambda m: not m["players"][1]["online"])
+        bob = await self.client("bob")  # different capitals, same seat
+        bob.send(t="join", room=room)
+        state = await bob.expect("state")
+        self.assertEqual([p["name"] for p in state["players"]], ["Ann", "Bob"])
+        self.assertTrue(state["players"][1]["online"])
+
+        # A restarted battle gets a new map.
+        self.lobby.rooms[room].game.phase = "lost"
+        ann.send(t="start")
+        second = (await ann.expect("start"))["map"]
+        self.assertNotEqual(first["seed"], second["seed"])
+
+    async def test_newcomer_to_a_finished_battle_waits_for_the_next(self):
+        ann = await self.client("Ann")
+        ann.send(t="create")
+        room = (await ann.expect("room"))["id"]
+        ann.send(t="start")
+        await ann.expect("start")
+        self.lobby.rooms[room].game.phase = "lost"
+        cal = await self.client("Cal")
+        cal.send(t="join", room=room)
+        self.assertEqual((await cal.expect("room"))["status"], "over")
+        ann.send(t="start")
+        await cal.expect("start")
+        state = await cal.expect("state")
+        self.assertEqual([p["name"] for p in state["players"]], ["Ann", "Cal"])
+
+    async def test_bad_input_does_not_hurt_the_server(self):
+        c = await self.client("Eve")
+        c.send_raw(b"not json")
+        c.send_raw(b"[1,2]")
+        c.send(t="create")
+        await c.expect("room")
+        c.send(t="start", difficulty={"a": 1})
+        await c.expect("error")
+        c.send(t="start")
+        await c.expect("start")
+        for msg in ({"t": "build", "kind": [], "x": 1, "y": 1}, {"t": "build", "kind": "sentry", "x": 1.5, "y": 1},
+                    {"t": "strike", "x": float("nan"), "y": 1},
+                    {"t": "strike", "x": 10 ** 400, "y": 1}, {"t": "upgrade", "id": "1"}, {"t": []}):
+            c.send(**msg)
+            await c.expect("error")
+        c.send_raw(b"x" * 5000)  # oversized: connection is dropped
+
+        async def drained():
+            while await c.reader.read(65536):
+                pass
+        await asyncio.wait_for(drained(), 5)
+        await self.client("Fay")  # server still serves others
+
+    async def test_ping_is_answered(self):
+        c = await self.client()
+        c.send_raw(b"hi", opcode=9)
+        self.assertEqual(await asyncio.wait_for(c.frame(), 5), (10, b"hi"))
+
+
+if __name__ == "__main__":
+    unittest.main()
