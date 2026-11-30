@@ -1,0 +1,97 @@
+# Iron Vigil: file manifest
+
+Every file in the project and what it is responsible for. See
+[CONTEXT.md](CONTEXT.md) for how they fit together.
+
+"Image" means the file is copied into the Docker image.
+
+## Tree
+
+```
+iron-vigil/
+├── CONTEXT.md
+├── MANIFEST.md
+├── README.md
+├── Dockerfile
+├── .dockerignore
+├── server/
+│   ├── __init__.py
+│   ├── __main__.py
+│   ├── content.py
+│   ├── mapgen.py
+│   ├── game.py
+│   ├── lobby.py
+│   └── web.py
+├── static/
+│   ├── index.html
+│   ├── style.css
+│   └── app.js
+└── tests/
+    ├── __init__.py
+    ├── test_game.py
+    ├── test_net.py
+    ├── bot.py
+    └── balance.py
+```
+
+## Root
+
+| File | Image | Purpose |
+|---|---|---|
+| `CONTEXT.md` | no | Requirements, decisions, status, architecture, rules, protocol, recipes, known issues. |
+| `MANIFEST.md` | no | This file. |
+| `README.md` | no | How to run, play and deploy. |
+| `Dockerfile` | n/a | `python:3.13-slim`; copies `server/` and `static/`; makes `/app` readable; runs as user `vigil`; port 8080; health check on `/healthz`; starts `python -m server`. |
+| `.dockerignore` | n/a | Excludes caches, `tests` and `.git` from the build context. |
+
+## `server/` (Python, standard library only)
+
+| File | Image | Responsibility | Main contents | Imports from project |
+|---|---|---|---|---|
+| `__init__.py` | yes | Marks the package. Empty. | | |
+| `__main__.py` | yes | Entry point. | `main()`: reads `HOST` and `PORT`, starts the server and housekeeping, shuts down on SIGINT or SIGTERM. | `lobby`, `web` |
+| `content.py` | yes | All balance data. Edit here to tune. | Constants (players, lives, money, timers, strike, difficulties); `TOWERS`, `ENEMIES`, `WAVES`; `wave_hp_multiplier()`, `player_scaling()`. | none |
+| `mapgen.py` | yes | Random battlefields from a seed. | `generate(seed=None)`, `new_seed()`, tile characters, `BIOMES`, lattice walk (`_walk`, `_lanes`, `_branch`). | none |
+| `game.py` | yes | Authoritative simulation. No I/O, no clock. | `Game` (actions: `build`, `upgrade`, `sell`, `set_mode`, `gift`, `strike`, `call_wave`, `add_player`; `tick(dt)`; `snapshot()`; `drain_events()`), `Player`, `Tower`, `Enemy`, `Rejected`. | `content`, `mapgen` |
+| `lobby.py` | yes | Names, rooms, protocol, real-time loop. | `Lobby` (`connect`, `disconnect`, `receive`, `_dispatch`, `_hello`, `housekeeping`), `Room` (`start`, `_run`, `broadcast`), `Session` (rate limit), `clean_name()`. | `content`, `game` |
+| `web.py` | yes | HTTP and WebSocket on asyncio. | `Server.handle`, `WebSocket` (framing, ping, limits), `FILES` whitelist, `accept_key()`, `encode_frame()`. | none (given a `Lobby`) |
+
+## `static/` (browser client, no build step)
+
+| File | Image | Responsibility | Main contents |
+|---|---|---|---|
+| `index.html` | yes | Page structure. | Sections `login`, `lobby`, `room`, `game`; HUD, canvas, sidebar, end panel, toast, reconnect overlay; difficulty options; key help. Element ids are referenced by `app.js`. |
+| `style.css` | yes | Appearance and layout. | Theme variables in `:root`; layout; narrow-screen rules below 800 px. |
+| `app.js` | yes | Everything the client does. | Networking (`connect`, `retry`, `send`, `handle`); screens (`show`, `renderRooms`, `renderRoom`, `addChat`); HUD (`updateHud`, `renderSelected`, `renderAllies`, `renderEnd`); input (armoury, keys, pointer); art (`paintTerrain`, `drawCitadel`, `drawTower`, `drawEnemy`); effects (`addEffect`); render loop (`frame`). |
+
+## `tests/` (standard library `unittest`)
+
+| File | Image | Purpose |
+|---|---|---|
+| `__init__.py` | no | Marks the package. Empty. |
+| `test_game.py` | no | 8 tests: map determinism and lane integrity over 500 seeds; build rules; ownership and leaving; gifting; orbital strike; undefended defeat; every tower has an effect. |
+| `test_net.py` | no | 6 tests against a real server on a local port, with a minimal WebSocket client: static files and path traversal; name rules; shared battle, rejoin and new map; joining a finished battle; hostile input; ping. |
+| `bot.py` | no | Computer player used by tests and balancing: `play(seed, players, strikes, build, dt)`, `best_tile()`, `BUILD_ORDER`. |
+| `balance.py` | no | `python -m tests.balance`: veteran win rates for 1, 2, 4 and 6 players. |
+
+## Where to change things
+
+| To change | Edit |
+|---|---|
+| Numbers: costs, damage, health, waves | `server/content.py` |
+| Rules and combat behaviour | `server/game.py` |
+| Map shapes | `server/mapgen.py` |
+| Messages, rooms, identity, accounts | `server/lobby.py` (and `static/app.js`) |
+| Served files, connection limits | `server/web.py` |
+| Look of units and battlefield | `static/app.js` |
+| Menus and layout | `static/index.html`, `static/style.css` |
+| Container | `Dockerfile` |
+
+## Not in the project
+
+There is no `requirements.txt` (no third-party runtime packages), no database, no
+asset files, no CI configuration and no version control history. The unit tests
+need nothing beyond Python. Browser testing during the first build used
+Playwright through a throwaway script that was not kept.
+
+No licence file has been chosen.
