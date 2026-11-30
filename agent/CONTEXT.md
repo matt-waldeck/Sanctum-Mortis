@@ -1,0 +1,470 @@
+# Iron Vigil: development context
+
+Read this first when picking the project up, whether you are a person or an AI
+assistant. [MANIFEST.md](MANIFEST.md) says what each file is. [README.md](README.md)
+is for people running and playing the game.
+
+State described here: 30 November 2026, version 1 (no version control yet).
+
+---
+
+## 1. What this is
+
+A co-operative multiplayer tower defense game, played in a web browser, with an
+authoritative Python server packaged as one Docker container.
+
+### Requirements from the project owner
+
+- Multiplayer tower defense in a style and theme similar to Warhammer 40k.
+- No install for clients.
+- Server side is a single Docker container, in Python.
+- Only a username at connection for now. Accounts come later.
+- A randomly generated map every time a game is started.
+- Detailed CONTEXT and MANIFEST files for continued development.
+
+### Decisions made during the first build
+
+The owner did not specify these. They are open to change.
+
+| Decision | Reason |
+|---|---|
+| Co-op, not versus. Shared citadel and lives, separate money. | Simplest reading of "multiplayer tower defense". |
+| Original grimdark gothic setting. No Games Workshop names, factions or art. | Those are Games Workshop's intellectual property. Keep it that way. |
+| Python standard library only, with a hand-written WebSocket server. | Package installs were unavailable when it was built. It also keeps the image small. |
+| Plain HTML, CSS and canvas. No build step, no external assets or fonts. | Nothing to install or compile, and it works on an isolated LAN. |
+| All art is drawn in code. No sound. | No asset pipeline needed. |
+| 20 waves, up to 6 players, three difficulties. | Gives a game of about 23 minutes. |
+
+---
+
+## 2. Current status
+
+**Works, and was checked**
+
+- 14 automated tests pass (Python 3.13).
+- A one-off two-browser Playwright run covered login, room create and join,
+  building, upgrading, targeting, chat, calling a wave, orbital strike, defeat
+  screen, restart with a new map, and a 390 px wide layout. No browser errors.
+  That script was not kept in the project.
+- Map generation was checked over 3000 seeds: connected lanes, no accidental
+  adjacency, all maps distinct.
+
+**Docker**
+
+- The first real `docker run` failed with
+  `PermissionError: [Errno 13] Permission denied: '/app/server/__init__.py'`.
+  `COPY` kept the build host's private file modes and the container runs as the
+  unprivileged user `vigil`.
+- Fixed with `RUN chmod -R a+rX /app` in the Dockerfile. The failure and the fix
+  were reproduced outside Docker.
+- The fixed image has **not** been built or run by the assistant (no Docker
+  daemon available). Confirmation from the owner's host is still outstanding.
+
+**Never tried**
+
+- A real phone or touch device, a real network or reverse proxy, human players,
+  Python older than 3.13 (the README says 3.10+, based on the language features
+  used), browsers other than Chromium, Windows or macOS as the server host.
+
+---
+
+## 3. Architecture
+
+```
+browser (static/app.js)                    one Python process, one asyncio loop
+┌─────────────────────┐   HTTP GET         ┌────────────────────────────────────┐
+│ screens + HUD (DOM) │ ◄───────────────── │ web.py    static files, /healthz   │
+│ battlefield (canvas)│                    │           WebSocket framing        │
+│                     │   JSON over /ws    │ lobby.py  identity, rooms,         │
+│ commands ───────────┼──────────────────► │           protocol, 20 Hz loop     │
+│ state    ◄──────────┼─────────────────── │ game.py   simulation (pure)        │
+└─────────────────────┘   10 per second    │ mapgen.py random maps              │
+                                           │ content.py balance data            │
+                                           └────────────────────────────────────┘
+```
+
+Dependency direction: `__main__ → web, lobby → game → mapgen, content`.
+`web.py` is handed a `Lobby` and knows nothing about the game.
+
+### Rules to keep
+
+1. **The server is authoritative.** The client sends intentions and draws what it
+   is told. Every command is validated server side.
+2. **`game.py` has no networking and no wall clock.** Time only moves through
+   `tick(dt)`. This is what makes the tests and balance bots possible.
+3. **The simulation uses no randomness.** Randomness is confined to `mapgen.py`,
+   so the same seed, commands and tick timing give the same result.
+4. **One event loop, no threads, no locks.** `tick()` is synchronous, so commands
+   never interleave with a half-finished tick. Never block the loop.
+5. **User text reaches the DOM only through `textContent` or text nodes.** The
+   client does not use `innerHTML`.
+6. **Static files are a fixed whitelist** (`web.FILES`), read into memory at
+   start. No request path touches the filesystem.
+7. **Messages for the player go in `Rejected`.** Any `Rejected` raised during
+   dispatch is sent back as an `error` message.
+
+### State and persistence
+
+Everything is in memory: sessions, rooms, battles. A restart ends all of them.
+There is no database, so a single container cannot be scaled horizontally.
+
+---
+
+## 4. Game rules as implemented
+
+### Battle flow
+
+`phase` is `build`, `wave`, `won` or `lost`.
+
+- Starts in `build` with 30 s; later build phases are 15 s.
+- Any player may call the wave early. Every online player gets 1 requisition per
+  whole second skipped.
+- A wave ends when everything has spawned and died or leaked. Each online player
+  then gets `35 + 5 × wave`.
+- Clearing wave 20 wins. Lives reaching 0 loses.
+
+### Economy and ownership
+
+- Start: 260 requisition each, 20 shared lives.
+- Every online player receives the bounty of every kill, whoever landed it.
+- Selling returns 70 % of everything invested. Only the owner can sell.
+- Only the owner can upgrade or retarget, unless the owner is offline, in which
+  case anyone can (paying from their own requisition).
+- A newcomer to a running battle gets `260 + 25 × waves so far`.
+
+### Scaling
+
+With `n` online players, measured when each wave starts:
+
+| Quantity | Formula |
+|---|---|
+| Enemy count multiplier `c` | `1 + 0.5 (n − 1)` |
+| Player health multiplier `h` | `1 + 0.15 (n − 1)` |
+| Wave health multiplier `w` | `1 + 0.13 k + 0.014 k²`, where `k = wave − 1` |
+| Difficulty `d` | recruit 0.7, veteran 1.0, martyr 1.25 |
+| Normal enemy | count `round(base × c)`, health `base × h × w × d`, bounty `base / c` |
+| Boss | count unchanged, health `base × h × w × d × c^0.7`, bounty unchanged |
+
+Spawn gaps are divided by `c` for normal enemies, and enemies alternate between
+lanes when a map has two.
+
+### Combat
+
+- Armour is subtracted per hit, never below 15 % of the hit.
+- Pyre, Sunlance, burn and the orbital strike ignore armour. Sentry, Mortar and
+  Storm do not.
+- Targeting: `first` (least distance left to the citadel), `last` (most left),
+  `strong` (most current health).
+- Mortar shells land 0.8 s after firing, aimed where the target will be. It has a
+  minimum range.
+- Storm jumps up to 1.8 tiles per link, losing 25 % damage each time.
+- Pyre hits everything around its target and sets a 2 s burn at half its damage
+  per second.
+- Obelisk slows do not stack (strongest wins). Bosses take 40 % of the slow.
+- Plague Cantors heal others within 1.8 tiles. Healing scales with `w` only, not
+  with difficulty or player count.
+- Orbital strike: per player, 75 s cooldown, lands after 1.2 s, radius 2,
+  damage `220 + 35 × wave`.
+- Hallowed ground (relic tiles) multiplies range by 1.25.
+
+### Tick order
+
+Cooldowns → countdown or spawning → obelisk slows → burn, movement, leaks,
+healing → defeat check → towers fire → delayed impacts → remove dead → wave end.
+
+---
+
+## 5. Map generation
+
+The map is 27 × 18 tiles, built on a coarse 9 × 6 lattice with one node every 3
+tiles. Lanes are self-avoiding walks on the lattice, so they cannot touch by
+accident and parallel stretches always leave two buildable tiles between them.
+
+1. Main lane: randomised depth-first walk from the left column, at least 15 to 25
+   nodes long (target chosen per map), ending in column 5 or further right, and
+   covering at least 5 of the 6 rows. Its end is the citadel.
+2. With 50 % probability, try a second lane: walk through unused nodes from a
+   merge point (25 % to 65 % along the main lane) out to any border.
+3. Mirror randomly in x and y.
+4. Block the eight tiles around the citadel, scatter ruins and rock, then place 4
+   to 7 relic tiles next to lanes. Retry if fewer than 60 open tiles touch a lane.
+5. Pick a biome and a world name.
+
+Tile characters: `.` ground, `#` path, `x` blocked, `*` relic.
+
+`generate(seed)` is deterministic. Real games use a random 31-bit seed, shown in
+the header. There is no way to enter a seed from the UI. **Changing `mapgen.py`
+changes what existing seeds produce.**
+
+The thresholds in step 1 assume a 9 × 6 lattice. Revisit them if you resize.
+
+---
+
+## 6. Protocol
+
+JSON text frames over one WebSocket at `/ws`. Every message has a type in `t`.
+There is no version field; client and server ship together.
+
+### Client to server
+
+| `t` | Fields | Notes |
+|---|---|---|
+| `hello` | `name` | Must be first. 2 to 16 characters: letters, digits, space, `-`, `_`, `'`. |
+| `create` | | Creates a room and joins it. |
+| `join` | `room` (int) | |
+| `leave` | | |
+| `chat` | `text` | Whitespace collapsed, cut at 200 characters. |
+| `start` | `difficulty` (optional) | Host only. Also restarts after a finished battle. |
+| `build` | `kind`, `x`, `y` (ints) | |
+| `upgrade`, `sell` | `id` (int) | |
+| `mode` | `id`, `mode` | `first`, `last`, `strong` |
+| `strike` | `x`, `y` (numbers, tile units) | |
+| `call` | | Start the next wave now. |
+| `gift` | `to`, `amount` (int) | The UI always sends 50. |
+
+### Server to client
+
+| `t` | Fields |
+|---|---|
+| `welcome` | `name`, `content` (towers, enemies, maxWaves, maxPlayers, sellRefund, relicBonus, strikeCooldown, strikeRadius) |
+| `rooms` | `rooms`: `[{id, title, players, status, wave}]`, sent to clients not in a room |
+| `room` | `id`, `title`, `host`, `status` (`waiting`, `playing`, `over`), `players`; `you` on the joiner's first copy |
+| `left` | |
+| `start` | `map`: `{w, h, tiles[], paths[][[x,y]], citadel[x,y], seed, biome, name}` |
+| `state` | see below |
+| `chat` | `from` (`null` for system lines), `text` |
+| `error` | `msg` |
+
+### `state`
+
+`time`, `phase`, `difficulty`, `wave`, `countdown`, `lives`, `incoming`,
+`players` (`{name, req, online, cd, kills}`), and three positional lists.
+**The client reads these by index, so change both sides together.**
+
+| List | Entry |
+|---|---|
+| `enemies` | `[id, kind, lane, distance, healthFraction, flags]`; flags: 1 slowed, 2 burning |
+| `towers` | `[id, kind, x, y, level, owner, mode, angle, invested]` |
+| `events` | `[type, ...]`, effects since the previous `state` |
+
+| Event | Arguments |
+|---|---|
+| `shot`, `beam`, `flame` | towerId, x, y |
+| `chain` | towerId, `[[x,y], ...]` |
+| `lob` | towerId, x, y, flightSeconds |
+| `boom` | x, y, radius, `shell` or `strike` |
+| `mark` | x, y, radius, delaySeconds |
+| `die` | x, y, enemyKind |
+| `leak` | livesLost |
+
+Enemies are sent as lane plus distance, not coordinates. `Game._place` (server)
+and `enemyPosition` (client) must compute position the same way.
+
+### Limits and failure behaviour
+
+| Limit | Value | Where |
+|---|---|---|
+| Incoming message | 4096 bytes, 64 fragments | `web.py`; connection dropped |
+| Message rate | 20/s, burst 40 | `lobby.Session.allow`; excess silently ignored |
+| WebSocket connections | 300 | `web.py`; 503 |
+| Rooms | 50 | `lobby.py` |
+| HTTP header read | 10 s, 16 KB | `web.py`, `__main__.py` |
+| Server ping / idle timeout | 15 s / 45 s | `web.py` |
+| Outgoing backlog | 1 MB | `web.py`; slow client is disconnected |
+
+Non-JSON or non-object messages are ignored. Unmasked, binary or malformed
+frames drop the connection. The server pings, so throttled background tabs stay
+connected.
+
+---
+
+## 7. Rooms, seats and reconnecting
+
+- The host is the longest-present member.
+- A battle's seats are keyed by name, matched without regard to case. Leaving
+  marks the seat offline; its money and towers remain.
+- A battle has at most 6 seats over its lifetime, including offline ones.
+- A running battle with no members is paused and removed after 120 s (checked
+  every 10 s). A waiting or finished room closes as soon as it empties.
+- Someone joining a finished battle waits in the room screen for the next one.
+- The client retries a lost connection every 2.5 s, up to 20 times, then rejoins
+  its previous room id. A retry can be refused for a while with "name in use"
+  until the server drops the old connection.
+
+---
+
+## 8. Client notes (`static/app.js`)
+
+- One IIFE, no framework. Screens are `<section class="screen">` toggled by `show()`.
+- `handle()` is the single entry point for server messages.
+- State arrives 10 times a second. HUD panels rebuild only when their signature
+  changes (`changed()`); rebuilding every message would swallow clicks.
+- Enemy movement is interpolated between the last two snapshots.
+- Terrain is painted once per map or resize into an offscreen canvas, using a
+  PRNG seeded by the map seed so every player sees the same scenery.
+- Drawing happens in tile units; the canvas transform handles size and pixel ratio.
+- The one chat element is moved between the room screen and the battle sidebar.
+- Colours: CSS variables at the top of `style.css`; player and biome colours at
+  the top of `app.js`. Player colour follows seat order.
+
+---
+
+## 9. Development
+
+No dependencies to run or to unit test.
+
+```sh
+python -m server                               # http://localhost:8080
+python -m unittest discover -s tests -t .      # 14 tests, a few seconds
+python -m tests.balance                        # bot win rates, several minutes
+docker build -t iron-vigil . && docker run --rm -p 8080:8080 iron-vigil
+```
+
+Run commands from the project root. The server reads static files once at start,
+so restart it after editing anything.
+
+Logging goes to stderr: start-up, battle start (with seed), battle end, and
+errors. To reproduce a map, call `mapgen.generate(seed)` with the logged seed.
+
+### Recipes
+
+**Add a tower**
+1. `content.TOWERS`: name, desc, three levels with `cost` and `range` (plus
+   `damage` and `rate` if it attacks).
+2. `game.py`: add a branch in `_fire_towers`. Without one it does nothing.
+   `obelisk` is special-cased by name here and in `_update_slows`.
+3. `app.js`: `drawTower`; `addEffect` for any new event; `statLine` for new stats;
+   the `kind !== "obelisk"` check that hides the targeting button.
+4. Hotkeys only cover 1 to 6 (`/^Digit([1-6])$/` in `app.js`). Update the key help
+   in `index.html` and the README.
+5. Add it to `BUILD_ORDER` in `tests/bot.py`, then rerun balance.
+
+**Add an enemy**
+1. `content.ENEMIES`: name, hp, speed, armor, bounty, leak (optional `heal` with
+   `heal_radius`, or `boss`). Then use it in `content.WAVES`.
+2. `app.js`: `drawEnemy` (an unknown kind is drawn as the boss) and the `die`
+   colour in `addEffect`.
+
+**Change the number of waves:** edit `content.WAVES` **and** `content.MAX_WAVES`.
+They are separate; `MAX_WAVES` larger than the list will crash the battle.
+
+**Add a biome:** `mapgen.BIOMES` and the `BIOMES` table in `app.js`. A missing
+client entry breaks terrain drawing.
+
+**Add a difficulty:** `content.DIFFICULTIES` and an `<option>` in `index.html`.
+
+**Add a command:** validate and dispatch in `Lobby._dispatch` (use `_int`, `_num`,
+`_str`), implement in `Game`, send from `app.js`, document it above, test it.
+
+**Add a client file:** put it in `static/` and add it to `web.FILES`.
+
+**Add a server dependency:** there is no `requirements.txt` yet. Create one and
+add `COPY` and `pip install` steps to the Dockerfile before `USER vigil`.
+
+---
+
+## 10. Balance
+
+Tuned only against the bot in `tests/bot.py`: it places towers where they cover
+the most path, alternates building and upgrading, and fires strikes at the lead
+enemy. It never sends gifts or changes targeting.
+
+Veteran, seeds 0 to 11:
+
+| Players | Wins | Average length |
+|---|---|---|
+| 1 | 6 / 12 | 24.7 min |
+| 2 | 9 / 12 | 23.9 min |
+| 4 | 10 / 12 | 23.2 min |
+| 6 | 9 / 12 | 23.2 min |
+
+Solo on seeds 100 to 111: recruit 11 / 12, veteran 8 / 12, martyr 1 / 12. Group
+results for recruit and martyr have not been measured with the current values.
+
+Solo and group results differ, and two sets of seeds gave different solo veteran
+rates, so treat 12-game samples as rough. Real player data should override all
+of this.
+
+---
+
+## 11. Performance
+
+Measured on the development machine over three bot games with 6 players:
+
+- Tick: 0.22 ms average, 9.3 ms worst, against a 50 ms budget.
+- Peak 163 enemies and 132 towers.
+- Largest sampled `state` message about 11.5 KB, so roughly 120 KB/s per client at
+  worst, uncompressed.
+
+Many concurrent rooms were not load-tested. Everything shares one CPU core. The
+obvious costs if it becomes a problem: `_area` scans every enemy for every tower,
+and `state` is a full snapshot each time.
+
+---
+
+## 12. Known issues and limitations
+
+**Bugs**
+
+- An expired burn leaves `burn_dps` on the enemy, so a later, weaker Pyre burns it
+  at the old, higher rate (`_move_enemies` / `_fire_towers`). Confirmed. Fix:
+  reset `burn_dps` when `burn_time` runs out, then recheck balance.
+- Room ids restart at 1 when the server restarts, so a reconnecting client could
+  rejoin an unrelated new room that reuses its old id.
+
+**Security, to address before public exposure**
+
+- No authentication. Any free name can be taken, including an offline player's
+  seat and its towers and money.
+- No TLS, no `Origin` check, no per-address connection or rate limits. One host
+  could use up all connections or rooms. Use a reverse proxy, forwarding upgrades
+  on `/ws`.
+
+**Gameplay and UI**
+
+- No sound, pause, kick, private rooms, spectators or saved results.
+- Chat history is not replayed to people who join later.
+- A room keeps its creator's name in its title after they leave.
+- Touch has no placement preview: a tap builds immediately.
+- Difficulty is not shown during a battle.
+
+**Tidy-ups**
+
+- `shiftDown` in `app.js` is written and never read.
+- `state` carries `time`, `difficulty` and `incoming`, which the client ignores.
+- The browser has no automated tests.
+
+---
+
+## 13. Likely next steps
+
+Suggestions, not agreed scope.
+
+1. Confirm the fixed Docker image runs on the owner's host.
+2. Play with real people and retune.
+3. Fix the two bugs above.
+4. Put the project under version control.
+5. Accounts (below).
+6. Sound, a touch-friendly placement flow, private rooms.
+7. More content: flying enemies, further towers, map modifiers.
+
+### Accounts
+
+The owner has said accounts will come later; no design has been agreed.
+
+- Identity is decided in one place, `Lobby._hello`. Check a password or token
+  there and keep using the resulting display name.
+- Seats, tower ownership and gifts are keyed by **name**. If names can change,
+  key them by account id instead (`Game.players`, `Tower.owner`, `lobby._join`).
+- The client's automatic reconnect resends only the name; it will need a session
+  token.
+- This adds the first persistent data: a database and a Docker volume.
+- Do not collect passwords without TLS in front.
+
+---
+
+## 14. Keeping these files current
+
+Update this file when behaviour, protocol, limits, balance or status changes, and
+`MANIFEST.md` when files are added, removed or change responsibility. Where they
+disagree with the code, the code is right and the document needs fixing.
