@@ -5,7 +5,7 @@ COPY server ./server
 COPY static ./static
 
 # Standard library only: nothing to pip install.
-RUN useradd --system --no-create-home vigil
+RUN chmod -R a+rX /app && useradd --system --no-create-home vigil
 USER vigil
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PORT=8080
