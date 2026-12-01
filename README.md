@@ -1,9 +1,8 @@
-# Iron Vigil
+# Sanctum Mortis
 
-Co-operative multiplayer tower defense in a grimdark gothic sci-fi setting.
-Players use a web browser; the server is one Python container.
+Stand beside your brothers as you set up defences to protect the citadel in this grimdark cooperative tower defence game.
 
-## Run
+## How to  Run
 
     docker build -t iron-vigil .
     docker run -d --name iron-vigil -p 8080:8080 --restart unless-stopped iron-vigil
