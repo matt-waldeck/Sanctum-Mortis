@@ -10,7 +10,7 @@ body { background: radial-gradient(circle at 50% 0%, #241a14, var(--bg) 65%) fix
   font: 14px/1.45 system-ui, sans-serif; }
 h1, h2, h3 { font-family: var(--display); color: var(--brass); margin: 0 0 .5em; font-variant: small-caps;
   letter-spacing: .08em; font-weight: 700; }
-h1 { font-size: 46px; margin-bottom: 0; text-align: center; }
+h1 { font-size: 46px; line-height: 1.1; margin-bottom: 0; text-align: center; }
 h3 { font-size: 16px; margin-bottom: .25em; }
 button, input, select { font: inherit; color: var(--bone); background: #221c18; border: 1px solid var(--edge);
   border-radius: 2px; padding: 7px 12px; }

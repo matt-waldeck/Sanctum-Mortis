@@ -7,7 +7,7 @@ import time
 from . import content as C
 from .game import Game, Rejected
 
-log = logging.getLogger("iron-vigil")
+log = logging.getLogger("sanctum-mortis")
 
 TICK = 1 / 20
 BROADCAST_EVERY = 2  # ticks, so 10 snapshots per second

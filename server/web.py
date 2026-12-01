@@ -6,7 +6,7 @@ import logging
 import struct
 from pathlib import Path
 
-log = logging.getLogger("iron-vigil")
+log = logging.getLogger("sanctum-mortis")
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"

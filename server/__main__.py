@@ -21,7 +21,7 @@ async def main():
             loop.add_signal_handler(sig, stop.set)
         except NotImplementedError:  # Windows
             pass
-    logging.getLogger("iron-vigil").info("listening on http://%s:%s", host, port)
+    logging.getLogger("sanctum-mortis").info("listening on http://%s:%s", host, port)
     await stop.wait()
     housekeeping.cancel()
     server.close()

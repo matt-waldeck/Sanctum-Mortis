@@ -1,11 +1,16 @@
 # Sanctum Mortis
 
-Stand beside your brothers as you set up defences to protect the citadel in this grimdark cooperative tower defence game.
+Co-operative multiplayer tower defense in a grimdark gothic sci-fi setting.
+Players use a web browser; the server is one Python container.
 
-## How to  Run
+![Two players defending against a wave](screenshots/03-battle.png)
 
-    docker build -t iron-vigil .
-    docker run -d --name iron-vigil -p 8080:8080 --restart unless-stopped iron-vigil
+More in [`screenshots/`](screenshots/).
+
+## Run
+
+    docker build -t sanctum-mortis .
+    docker run -d --name sanctum-mortis -p 8080:8080 --restart unless-stopped sanctum-mortis
 
 Open `http://<server-address>:8080`. Without Docker (Python 3.10+): `python -m server`.
 
@@ -36,6 +41,11 @@ Settings: `PORT` (default 8080), `HOST` (default 0.0.0.0).
 
 Keys: `1`-`6` build, `U` upgrade, `X` dismantle, `T` targeting order, `Q` orbital
 strike, `Space` call wave, `Esc` or right-click cancel, `Shift`-click place several.
+
+## Developing
+
+Start with [CONTEXT.md](CONTEXT.md) (design, protocol, recipes, known issues) and
+[MANIFEST.md](MANIFEST.md) (what each file does).
 
 ## Layout
 

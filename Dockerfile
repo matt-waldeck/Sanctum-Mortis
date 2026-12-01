@@ -5,8 +5,10 @@ COPY server ./server
 COPY static ./static
 
 # Standard library only: nothing to pip install.
-RUN chmod -R a+rX /app && useradd --system --no-create-home vigil
-USER vigil
+# COPY keeps the build host's file modes, so make the app readable by the
+# unprivileged user even if the host files are private (umask 077, NAS shares).
+RUN chmod -R a+rX /app && useradd --system --no-create-home sanctum
+USER sanctum
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PORT=8080
 EXPOSE 8080
