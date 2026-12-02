@@ -1,7 +1,7 @@
-# Iron Vigil: development context
+# Sanctum Mortis: development context
 
 Read this first when picking the project up, whether you are a person or an AI
-assistant. [MANIFEST.md](MANIFEST.md) says what each file is. [README.md](README.md)
+assistant. [MANIFEST.md](MANIFEST.md) says what each file is. [README.md](../README.md)
 is for people running and playing the game.
 
 State described here: 30 November 2026, version 1 (no version control yet).
@@ -12,6 +12,8 @@ State described here: 30 November 2026, version 1 (no version control yet).
 
 A co-operative multiplayer tower defense game, played in a web browser, with an
 authoritative Python server packaged as one Docker container.
+
+The game was first called "Iron Vigil"; the owner renamed it to "Sanctum Mortis".
 
 ### Requirements from the project owner
 
@@ -54,7 +56,7 @@ The owner did not specify these. They are open to change.
 - The first real `docker run` failed with
   `PermissionError: [Errno 13] Permission denied: '/app/server/__init__.py'`.
   `COPY` kept the build host's private file modes and the container runs as the
-  unprivileged user `vigil`.
+  unprivileged user `sanctum`.
 - Fixed with `RUN chmod -R a+rX /app` in the Dockerfile. The failure and the fix
   were reproduced outside Docker.
 - The fixed image has **not** been built or run by the assistant (no Docker
@@ -131,6 +133,9 @@ There is no database, so a single container cannot be scaled horizontally.
 - Only the owner can upgrade or retarget, unless the owner is offline, in which
   case anyone can (paying from their own requisition).
 - A newcomer to a running battle gets `260 + 25 × waves so far`.
+- Tithe Shrines (`income` instead of `damage`) pay their owner requisition every
+  tick, in build phases and waves alike, but only while the owner is online. The
+  income is the owner's alone, not shared like bounties.
 
 ### Scaling
 
@@ -169,34 +174,55 @@ lanes when a map has two.
 
 ### Tick order
 
-Cooldowns → countdown or spawning → obelisk slows → burn, movement, leaks,
+Cooldowns → tithe income → countdown or spawning → obelisk slows → burn, movement, leaks,
 healing → defeat check → towers fire → delayed impacts → remove dead → wave end.
 
 ---
 
 ## 5. Map generation
 
-The map is 27 × 18 tiles, built on a coarse 9 × 6 lattice with one node every 3
-tiles. Lanes are self-avoiding walks on the lattice, so they cannot touch by
-accident and parallel stretches always leave two buildable tiles between them.
+The host picks the map options before the battle (`mapgen.OPTIONS`; today just
+`size`). `generate(seed, options)` validates them with `clean_options`, which
+raises `ValueError` for unknown keys or values, and returns them in `map["options"]`.
 
-1. Main lane: randomised depth-first walk from the left column, at least 15 to 25
-   nodes long (target chosen per map), ending in column 5 or further right, and
-   covering at least 5 of the 6 rows. Its end is the citadel.
+| Size | Tiles | Lattice | Lane nodes | Main lane ends in column | Ruins | Relics | Min. open tiles by a lane |
+|---|---|---|---|---|---|---|---|
+| small | 21 × 15 | 7 × 5 | 10 to 16 | 4+ (of 7), 4+ rows | 9 to 15 | 3 to 5 | 40 |
+| medium (default) | 27 × 18 | 9 × 6 | 15 to 25 | 5+ (of 9), 5+ rows | 14 to 24 | 4 to 7 | 60 |
+| large | 36 × 24 | 12 × 8 | 28 to 44 | 7+ (of 12), 7+ rows | 26 to 44 | 7 to 12 | 100 |
+
+All of these live in `mapgen.SIZES`. Medium is the original battlefield; its numbers
+are frozen (see the warning below). Each map is built on a coarse lattice with one
+node every 3 tiles. Lanes are self-avoiding walks on the lattice, so they cannot
+touch by accident and parallel stretches always leave two buildable tiles between
+them.
+
+1. Main lane: randomised depth-first walk from the left column, with the node count,
+   end column and row coverage from the table (target chosen per map). Its end is
+   the citadel.
 2. With 50 % probability, try a second lane: walk through unused nodes from a
    merge point (25 % to 65 % along the main lane) out to any border.
 3. Mirror randomly in x and y.
-4. Block the eight tiles around the citadel, scatter ruins and rock, then place 4
-   to 7 relic tiles next to lanes. Retry if fewer than 60 open tiles touch a lane.
+4. Block the eight tiles around the citadel, scatter ruins and rock, then place
+   relic tiles next to lanes. Retry if too few open tiles touch a lane.
 5. Pick a biome and a world name.
 
 Tile characters: `.` ground, `#` path, `x` blocked, `*` relic.
 
-`generate(seed)` is deterministic. Real games use a random 31-bit seed, shown in
-the header. There is no way to enter a seed from the UI. **Changing `mapgen.py`
-changes what existing seeds produce.**
+`generate(seed, options)` is deterministic: a seed reproduces a map only together
+with its options. The server logs both when a battle starts, and the header shows
+the size and seed. There is no way to enter a seed from the UI. **Changing
+`mapgen.py` changes what existing seeds produce**; `tests/test_game.py` checks
+that medium maps still have their original shape, but not their exact contents.
 
-The thresholds in step 1 assume a 9 × 6 lattice. Revisit them if you resize.
+Verified over 1000 seeds per size: generation never fails and takes under 15 ms in
+the worst case. Mean main-lane length is about 43, 66 and 117 tiles for small,
+medium and large.
+
+**Add a map option:** add an entry to `mapgen.OPTIONS` (default and allowed
+values), read it in `generate` / `_try_generate`, add a control next to
+`#map-size` in `index.html` and include it in the `map` object that `app.js` sends
+with `start`. Validation, the protocol and the log line pick it up automatically.
 
 ---
 
@@ -214,7 +240,7 @@ There is no version field; client and server ship together.
 | `join` | `room` (int) | |
 | `leave` | | |
 | `chat` | `text` | Whitespace collapsed, cut at 200 characters. |
-| `start` | `difficulty` (optional) | Host only. Also restarts after a finished battle. |
+| `start` | `difficulty` (optional), `map` (optional object, e.g. `{"size": "large"}`) | Host only. Also restarts after a finished battle. Missing map options take their defaults; unknown keys or values are rejected with an `error`. |
 | `build` | `kind`, `x`, `y` (ints) | |
 | `upgrade`, `sell` | `id` (int) | |
 | `mode` | `id`, `mode` | `first`, `last`, `strong` |
@@ -317,7 +343,7 @@ No dependencies to run or to unit test.
 python -m server                               # http://localhost:8080
 python -m unittest discover -s tests -t .      # 14 tests, a few seconds
 python -m tests.balance                        # bot win rates, several minutes
-docker build -t iron-vigil . && docker run --rm -p 8080:8080 iron-vigil
+docker build -t sanctum-mortis . && docker run --rm -p 8080:8080 sanctum-mortis
 ```
 
 Run commands from the project root. The server reads static files once at start,
@@ -330,13 +356,15 @@ errors. To reproduce a map, call `mapgen.generate(seed)` with the logged seed.
 
 **Add a tower**
 1. `content.TOWERS`: name, desc, three levels with `cost` and `range` (plus
-   `damage` and `rate` if it attacks).
+   `damage` and `rate` if it attacks). A tower with no `rate` never fires
+   (obelisk, tithe); one with no `range` has range 0 and no range circle.
 2. `game.py`: add a branch in `_fire_towers`. Without one it does nothing.
-   `obelisk` is special-cased by name here and in `_update_slows`.
-3. `app.js`: `drawTower`; `addEffect` for any new event; `statLine` for new stats;
-   the `kind !== "obelisk"` check that hides the targeting button.
-4. Hotkeys only cover 1 to 6 (`/^Digit([1-6])$/` in `app.js`). Update the key help
-   in `index.html` and the README.
+   `obelisk` is special-cased by name here and in `_update_slows`; income is
+   handled by `_collect_income`.
+3. `app.js`: `drawTower`; `addEffect` for any new event; `statLine` for new stats.
+   The targeting button and range circles key off `rate` and `range` existing.
+4. Hotkeys cover 1 to 9 (`/^Digit([1-9])$/` in `app.js`); the key help in
+   `index.html` and the README say 1-7 and need updating past that.
 5. Add it to `BUILD_ORDER` in `tests/bot.py`, then rerun balance.
 
 **Add an enemy**
@@ -359,7 +387,7 @@ client entry breaks terrain drawing.
 **Add a client file:** put it in `static/` and add it to `web.FILES`.
 
 **Add a server dependency:** there is no `requirements.txt` yet. Create one and
-add `COPY` and `pip install` steps to the Dockerfile before `USER vigil`.
+add `COPY` and `pip install` steps to the Dockerfile before `USER sanctum`.
 
 ---
 
@@ -380,6 +408,22 @@ Veteran, seeds 0 to 11:
 
 Solo on seeds 100 to 111: recruit 11 / 12, veteran 8 / 12, martyr 1 / 12. Group
 results for recruit and martyr have not been measured with the current values.
+
+Map size (veteran, bot, seeds 100 to 111 solo and 100 to 105 with 4 players). "Tithe"
+is a bot build order with two Tithe Shrines among its first five towers; "base" is
+the original order.
+
+| Size | 1 player, base | 1 player, tithe | 4 players, base | 4 players, tithe |
+|---|---|---|---|---|
+| small | 3 / 12 (2.5 lives left) | 5 / 12 (4.7) | 4 / 6 (10.0) | 5 / 6 (13.3) |
+| medium | 8 / 12 (10.8) | 9 / 12 (14.2) | 6 / 6 (18.3) | 6 / 6 (20.0) |
+| large | 11 / 12 (14.2) | 11 / 12 (16.2) | 6 / 6 (20.0) | 6 / 6 (20.0) |
+
+Waves are the same on every size, so a small map (shorter lanes, less ground) is
+harder and a large one easier. Nothing has been retuned for this: if the sizes
+should be equally hard, scale `leak`/`speed` or wave counts per size.
+Tithe Shrines gave the bot a modest edge (about 2 to 4 lives and one or two more
+wins) without breaking anything. 6 to 12 games per cell is rough.
 
 Solo and group results differ, and two sets of seeds gave different solo veteran
 rates, so treat 12-game samples as rough. Real player data should override all

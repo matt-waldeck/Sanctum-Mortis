@@ -1,4 +1,4 @@
-# Iron Vigil: file manifest
+# Sanctum Mortis: file manifest
 
 Every file in the project and what it is responsible for. See
 [CONTEXT.md](CONTEXT.md) for how they fit together.
@@ -8,12 +8,14 @@ Every file in the project and what it is responsible for. See
 ## Tree
 
 ```
-iron-vigil/
-├── CONTEXT.md
-├── MANIFEST.md
+sanctum-mortis/
 ├── README.md
 ├── Dockerfile
 ├── .dockerignore
+├── agent/
+│   ├── CONTEXT.md
+│   └── MANIFEST.md
+├── screenshots/        (5 PNG files)
 ├── server/
 │   ├── __init__.py
 │   ├── __main__.py
@@ -38,11 +40,29 @@ iron-vigil/
 
 | File | Image | Purpose |
 |---|---|---|
+| `README.md` | no | How to run, play and deploy. |
+| `Dockerfile` | n/a | `python:3.13-slim`; copies `server/` and `static/`; makes `/app` readable; runs as user `sanctum`; port 8080; health check on `/healthz`; starts `python -m server`. |
+| `.dockerignore` | n/a | Excludes caches, `tests` and `.git` from the build context. |
+
+## `agent/` (documentation only, not in the image)
+
+| File | Image | Purpose |
+|---|---|---|
 | `CONTEXT.md` | no | Requirements, decisions, status, architecture, rules, protocol, recipes, known issues. |
 | `MANIFEST.md` | no | This file. |
-| `README.md` | no | How to run, play and deploy. |
-| `Dockerfile` | n/a | `python:3.13-slim`; copies `server/` and `static/`; makes `/app` readable; runs as user `vigil`; port 8080; health check on `/healthz`; starts `python -m server`. |
-| `.dockerignore` | n/a | Excludes caches, `tests` and `.git` from the build context. |
+
+## `screenshots/` (documentation only, not in the image)
+
+Taken during test runs. Requisition and wave numbers were set artificially.
+All but the login screen were captured before the rename; none of them show the name.
+
+| File | Shows |
+|---|---|
+| `01-login.png` | Name entry screen. |
+| `02-war-room.png` | Room before the battle starts. |
+| `03-battle.png` | Two players defending against a wave. |
+| `04-defeat.png` | End-of-battle panel. |
+| `05-phone-layout.png` | 390 px wide layout. |
 
 ## `server/` (Python, standard library only)
 
@@ -51,7 +71,7 @@ iron-vigil/
 | `__init__.py` | yes | Marks the package. Empty. | | |
 | `__main__.py` | yes | Entry point. | `main()`: reads `HOST` and `PORT`, starts the server and housekeeping, shuts down on SIGINT or SIGTERM. | `lobby`, `web` |
 | `content.py` | yes | All balance data. Edit here to tune. | Constants (players, lives, money, timers, strike, difficulties); `TOWERS`, `ENEMIES`, `WAVES`; `wave_hp_multiplier()`, `player_scaling()`. | none |
-| `mapgen.py` | yes | Random battlefields from a seed. | `generate(seed=None)`, `new_seed()`, tile characters, `BIOMES`, lattice walk (`_walk`, `_lanes`, `_branch`). | none |
+| `mapgen.py` | yes | Random battlefields from a seed. | `generate(seed=None, options=None)`, `clean_options`, `SIZES`, `OPTIONS`, `new_seed()`, tile characters, `BIOMES`, lattice walk (`_walk`, `_lanes`, `_branch`). | none |
 | `game.py` | yes | Authoritative simulation. No I/O, no clock. | `Game` (actions: `build`, `upgrade`, `sell`, `set_mode`, `gift`, `strike`, `call_wave`, `add_player`; `tick(dt)`; `snapshot()`; `drain_events()`), `Player`, `Tower`, `Enemy`, `Rejected`. | `content`, `mapgen` |
 | `lobby.py` | yes | Names, rooms, protocol, real-time loop. | `Lobby` (`connect`, `disconnect`, `receive`, `_dispatch`, `_hello`, `housekeeping`), `Room` (`start`, `_run`, `broadcast`), `Session` (rate limit), `clean_name()`. | `content`, `game` |
 | `web.py` | yes | HTTP and WebSocket on asyncio. | `Server.handle`, `WebSocket` (framing, ping, limits), `FILES` whitelist, `accept_key()`, `encode_frame()`. | none (given a `Lobby`) |

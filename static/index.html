@@ -41,6 +41,12 @@
         <option value="veteran" selected>Veteran</option>
         <option value="martyr">Martyr</option>
       </select>
+      <label for="map-size" class="host-only">Battlefield</label>
+      <select id="map-size" class="host-only">
+        <option value="small">Small</option>
+        <option value="medium" selected>Medium</option>
+        <option value="large">Large</option>
+      </select>
       <button id="start" class="primary host-only">Begin the battle</button>
       <span id="room-wait" class="muted">Waiting for the host to begin.</span>
       <button class="leave">Leave</button>
@@ -82,7 +88,7 @@
           <form id="chat-form"><input id="chat-input" maxlength="200" placeholder="Vox message (Enter)" autocomplete="off"></form>
         </div>
       </div>
-      <p class="muted small">Keys: 1-6 build, U upgrade, X dismantle, T targeting, Q orbital strike, Space call wave, Esc cancel. Shift-click places several.</p>
+      <p class="muted small">Keys: 1-7 build, U upgrade, X dismantle, T targeting, Q orbital strike, Space call wave, Esc cancel. Shift-click places several.</p>
       <button class="leave">Leave battle</button>
     </aside>
   </main>
