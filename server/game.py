@@ -54,7 +54,10 @@ class Enemy:
 
 
 class Game:
-    def __init__(self, names, seed=None, difficulty="veteran", map_options=None):
+    def __init__(self, names, seed=None, difficulty="veteran", map_options=None, mode="campaign"):
+        if mode not in C.MODES:
+            raise ValueError(f"Unknown mode: {mode}.")
+        self.mode = mode
         self.difficulty = difficulty
         self.map = mapgen.generate(seed, map_options)
         self.players = {n: Player(n) for n in names}
@@ -116,7 +119,7 @@ class Game:
         if len(self.players) >= C.MAX_PLAYERS:
             raise Rejected("All seats in this battle are taken.")
         p = Player(name)
-        p.req += 25 * self.wave  # latecomers get a little help
+        p.req += 25 * min(self.wave, C.MAX_WAVES)  # latecomers get a little help
         self.players[name] = p
 
     # ---- player actions ---------------------------------------------------
@@ -201,7 +204,7 @@ class Game:
         hp_mult *= C.wave_hp_multiplier(self.wave) * C.DIFFICULTIES[self.difficulty]
         lanes = len(self.map["paths"])
         t, n = 0.5, 0
-        for kind, count, gap in C.WAVES[self.wave - 1]:
+        for kind, count, gap in C.wave_spec(self.wave):
             spec = C.ENEMIES[kind]
             if spec.get("boss"):
                 # Bosses get tougher rather than more numerous.
@@ -276,12 +279,12 @@ class Game:
         self.enemies = [e for e in self.enemies if not e.dead]
 
         if self.phase == "wave" and not self.spawns and not self.enemies:
-            if self.wave >= C.MAX_WAVES:
+            if self.wave >= C.MAX_WAVES and self.mode == "campaign":
                 self.phase = "won"
                 return
             for p in self.players.values():
                 if p.online:
-                    p.req += 35 + 5 * self.wave
+                    p.req += C.wave_clear_bonus(self.wave)
             self.phase = "build"
             self.countdown = C.BUILD_TIME
             self.pending = [s for s in self.pending if s[1] == "strike"]
@@ -419,6 +422,7 @@ class Game:
             "t": "state",
             "time": round(self.time, 2),
             "phase": self.phase,
+            "mode": self.mode,
             "difficulty": self.difficulty,
             "wave": self.wave,
             "countdown": round(max(0.0, self.countdown), 1),

@@ -109,6 +109,54 @@ class RuleTests(unittest.TestCase):
         g = play(seed=1, build=False, strikes=False)
         self.assertEqual((g.phase, g.lives), ("lost", 0))
 
+    def test_waves_one_to_twenty_are_the_table(self):
+        for wave in range(1, C.MAX_WAVES + 1):
+            self.assertEqual(C.wave_spec(wave), C.WAVES[wave - 1])
+
+    def test_endless_waves_are_valid_for_a_long_time(self):
+        def bosses(spec):
+            return sum(c for k, c, _ in spec if C.ENEMIES[k].get("boss"))
+
+        def normal(spec):
+            return [c for k, c, _ in spec if not C.ENEMIES[k].get("boss")]
+
+        for wave in range(C.MAX_WAVES + 1, 400):
+            spec = C.wave_spec(wave)
+            self.assertTrue(spec)
+            for kind, count, gap in spec:
+                self.assertIn(kind, C.ENEMIES)
+                self.assertGreater(count, 0)
+                self.assertGreater(gap, 0)
+            self.assertEqual(bosses(spec) > 0, wave % 5 == 0, wave)  # a boss every fifth wave, never otherwise
+        # Same place in the loop, 20 laps apart: normal counts have stopped growing, bosses have not.
+        early, late, later = (C.wave_spec(C.MAX_WAVES + 15 * n) for n in (1, 20, 21))
+        self.assertEqual(normal(late), normal(later))
+        self.assertGreater(bosses(late), bosses(early))
+
+    def test_campaign_is_won_at_the_last_wave_but_endless_goes_on(self):
+        campaign, endless = Game(["a"], seed=3), Game(["a"], seed=3, mode="endless")
+        for g in (campaign, endless):
+            g.wave, g.phase = C.MAX_WAVES, "wave"
+            g.tick(0.1)
+        self.assertEqual(campaign.phase, "won")
+        self.assertEqual(endless.phase, "build")
+        endless.call_wave("a")
+        self.assertEqual((endless.wave, endless.phase), (C.MAX_WAVES + 1, "wave"))
+        with self.assertRaises(ValueError):
+            Game(["a"], mode="hard")
+
+    def test_clear_bonus_and_latecomer_help_stop_growing(self):
+        self.assertEqual(C.wave_clear_bonus(1), 40)
+        self.assertEqual(C.wave_clear_bonus(C.MAX_WAVES), 135)
+        self.assertEqual(C.wave_clear_bonus(C.MAX_WAVES + 40), 135)
+        g = Game(["a"], seed=3, mode="endless")
+        g.wave, g.phase = 60, "wave"
+        before = g.players["a"].req
+        g.tick(0.1)
+        self.assertEqual(g.players["a"].req - before, 135)
+        g.add_player("late")
+        self.assertEqual(g.players["late"].req, C.START_REQUISITION + 25 * C.MAX_WAVES)
+
     def test_tithe_shrine_pays_its_online_owner(self):
         g = Game(["ann", "bob"], seed=5)
         t = g.build("ann", "tithe", *best_tile(g, "tithe"))
