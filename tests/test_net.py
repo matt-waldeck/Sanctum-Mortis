@@ -5,7 +5,9 @@ import json
 import os
 import struct
 import unittest
+from pathlib import Path
 
+from server import content as C
 from server.lobby import Lobby
 from server.web import Server, accept_key
 
@@ -87,8 +89,21 @@ class NetTests(unittest.IsolatedAsyncioTestCase):
     async def test_static_files_and_no_traversal(self):
         for path in ("/", "/app.js", "/style.css", "/healthz"):
             self.assertTrue((await self.http(path)).startswith(b"HTTP/1.1 200"), path)
+        page = await self.http("/")
+        self.assertRegex(page, rb'src="app\.js\?v=[0-9a-f]{10}"')
+        self.assertRegex(page, rb'href="style\.css\?v=[0-9a-f]{10}"')
+        self.assertTrue((await self.http("/app.js?v=abc")).startswith(b"HTTP/1.1 200"))  # the query is ignored
         for path in ("/../server/lobby.py", "/%2e%2e/Dockerfile", "/server/web.py"):
             self.assertTrue((await self.http(path)).startswith(b"HTTP/1.1 404"), path)
+
+    async def test_welcome_carries_the_protocol_number(self):
+        c = await self.client()
+        c.send(t="hello", name="Ann")
+        welcome = await c.expect("welcome")
+        self.assertEqual(welcome["protocol"], C.PROTOCOL)
+        # The number in app.js must match, or the client will warn that it is out of date.
+        js = (Path(__file__).resolve().parent.parent / "static" / "app.js").read_text()
+        self.assertIn(f"const PROTOCOL = {C.PROTOCOL};", js)
 
     async def test_names_are_validated_and_unique(self):
         await self.client("Ann")

@@ -111,6 +111,14 @@ class Server:
         self.writers = set()
         self.files = {url: ((STATIC_DIR / name).read_bytes(), ctype)
                       for url, (name, ctype) in FILES.items()}
+        # Version the script and stylesheet URLs by content, so a browser, proxy or CDN
+        # that cached an older app.js cannot be paired with this server's index.html.
+        digest = hashlib.sha1(b"".join(body for _, (body, _) in sorted(self.files.items()))).hexdigest()[:10]
+        for url in ("/", "/index.html"):
+            page, ctype = self.files[url]
+            page = page.replace(b'src="app.js"', f'src="app.js?v={digest}"'.encode())
+            page = page.replace(b'href="style.css"', f'href="style.css?v={digest}"'.encode())
+            self.files[url] = (page, ctype)
 
     async def handle(self, reader, writer):
         self.writers.add(writer)

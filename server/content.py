@@ -1,5 +1,8 @@
 """Game data: towers, enemies and waves. Tune balance here."""
 
+# Bump when the messages between client and server change in a way an old app.js
+# cannot cope with. The server sends it in `welcome`; the client warns on a mismatch.
+PROTOCOL = 2
 MAX_WAVES = 20
 MODES = ("campaign", "endless")  # campaign ends in victory at MAX_WAVES; endless only ends in defeat
 MAX_PLAYERS = 6

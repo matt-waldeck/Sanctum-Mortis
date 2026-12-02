@@ -9,6 +9,7 @@ const BIOMES = {
   rust:   { ground: "#47281c", speck: "#5e3826", path: "#8a6440", edge: "#2b160f", rock: "#8e5a3c", label: "Rust desert" },
   blight: { ground: "#2b3524", speck: "#3d4a2f", path: "#5f5a3c", edge: "#171e13", rock: "#6c7a4a", label: "Blight marsh" },
 };
+const PROTOCOL = 2; // must match content.PROTOCOL on the server
 const SIZE_LABELS = { small: "Small", medium: "Medium", large: "Large" };
 const MODES = { first: "Nearest the citadel", last: "Furthest back", strong: "Toughest" };
 
@@ -42,6 +43,7 @@ function handle(m) {
   switch (m.t) {
     case "welcome":
       myName = m.name; content = m.content; wasIdentified = true; retries = 0;
+      $("stale").hidden = m.protocol === PROTOCOL;
       $("offline").hidden = true; $("who").textContent = myName;
       buildArmoury();
       room = null; show("lobby");
