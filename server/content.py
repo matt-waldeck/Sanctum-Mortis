@@ -1,6 +1,7 @@
 """Game data: towers, enemies and waves. Tune balance here."""
 
 MAX_WAVES = 20
+MODES = ("campaign", "endless")  # campaign ends in victory at MAX_WAVES; endless only ends in defeat
 MAX_PLAYERS = 6
 START_REQUISITION = 260
 START_LIVES = 20
@@ -113,6 +114,37 @@ WAVES = [
     [("husk", 16, 1.2), ("skitter", 40, 0.25)],
     [("brute", 14, 0.8), ("husk", 8, 1.4), ("boss", 3, 6.0)],
 ]
+
+
+# Endless mode: waves past MAX_WAVES replay waves 6 to 20 in a loop (so a boss
+# comes every 5 waves, at 25, 30, 35, ...), with more enemies as the run goes on.
+# Health already grows with the wave number (below), so the extra numbers are
+# capped to keep the simulation cheap.
+ENDLESS_LOOP_FROM = 6
+ENDLESS_COUNT_GROWTH = 0.02  # extra enemies per wave beyond MAX_WAVES, as a fraction
+ENDLESS_COUNT_CAP = 1.5      # normal enemy counts never exceed this multiple of the template
+ENDLESS_BOSS_EVERY = 10      # one more boss per this many waves beyond MAX_WAVES
+
+
+def wave_spec(wave):
+    """The (enemy, count, seconds between spawns) entries for a 1-based wave number."""
+    if wave <= MAX_WAVES:
+        return WAVES[wave - 1]
+    loop = WAVES[ENDLESS_LOOP_FROM - 1:]
+    extra = wave - MAX_WAVES
+    growth = min(ENDLESS_COUNT_CAP, 1.0 + ENDLESS_COUNT_GROWTH * extra)
+    spec = []
+    for kind, count, gap in loop[(extra - 1) % len(loop)]:
+        if ENEMIES[kind].get("boss"):
+            spec.append((kind, count + extra // ENDLESS_BOSS_EVERY, gap))
+        else:
+            spec.append((kind, round(count * growth), gap / growth))
+    return spec
+
+
+def wave_clear_bonus(wave):
+    """Requisition for every online player when a wave is cleared. Stops growing after MAX_WAVES."""
+    return 35 + 5 * min(wave, MAX_WAVES)
 
 
 def wave_hp_multiplier(wave):

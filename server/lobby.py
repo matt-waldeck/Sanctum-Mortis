@@ -104,10 +104,10 @@ class Room:
     def system(self, text):
         self.broadcast({"t": "chat", "from": None, "text": text})
 
-    def start(self, difficulty="veteran", map_options=None):
+    def start(self, difficulty="veteran", map_options=None, mode="campaign"):
         self.stop()
-        self.game = Game([s.name for s in self.members], difficulty=difficulty, map_options=map_options)
-        log.info("room %s: battle started, seed %s, %s", self.id, self.game.map["seed"],
+        self.game = Game([s.name for s in self.members], difficulty=difficulty, map_options=map_options, mode=mode)
+        log.info("room %s: battle started, seed %s, mode=%s, %s", self.id, self.game.map["seed"], mode,
                  " ".join(f"{k}={v}" for k, v in self.game.map["options"].items()))
         self.broadcast(self.info())
         self.broadcast({"t": "start", "map": self.game.map})
@@ -214,7 +214,10 @@ class Lobby:
                 map_options = mapgen.clean_options(msg.get("map"))
             except ValueError as err:
                 raise Rejected(str(err))
-            room.start(difficulty, map_options)
+            mode = msg.get("mode", "campaign")
+            if not isinstance(mode, str) or mode not in C.MODES:
+                raise Rejected("Unknown game mode.")
+            room.start(difficulty, map_options, mode)
             return self._publish_rooms()
         game = room.game
         if game is None:

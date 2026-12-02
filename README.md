@@ -20,8 +20,10 @@ Settings: `PORT` (default 8080), `HOST` (default 0.0.0.0).
 
 1. Enter a name.
 2. Open a war room, or join one (up to 6 players).
-3. The host picks a difficulty and a battlefield size (small, medium or large) and begins. Each battle gets a new random map.
-4. Hold the citadel through 20 waves. Lives are shared; requisition (money) is your own.
+3. The host picks a difficulty, a battlefield size (small, medium or large) and a mode, then begins. Each battle gets a new random map.
+4. Campaign: hold the citadel through 20 waves. Endless: hold it for as long as you can.
+   Waves keep coming with a boss every fifth, and the end screen shows how many you cleared.
+   Lives are shared; requisition (money) is your own.
 
 | Emplacement     | Role                                      |
 |-----------------|-------------------------------------------|

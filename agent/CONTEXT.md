@@ -4,7 +4,7 @@ Read this first when picking the project up, whether you are a person or an AI
 assistant. [MANIFEST.md](MANIFEST.md) says what each file is. [README.md](../README.md)
 is for people running and playing the game.
 
-State described here: 30 November 2026, version 1 (no version control yet).
+State described here: 1 December 2026, version 1 (no version control yet).
 
 ---
 
@@ -43,11 +43,15 @@ The owner did not specify these. They are open to change.
 
 **Works, and was checked**
 
-- 14 automated tests pass (Python 3.13).
+- 24 automated tests pass (Python 3.12 in the assistant's sandbox; the owner's target is 3.13).
 - A one-off two-browser Playwright run covered login, room create and join,
   building, upgrading, targeting, chat, calling a wave, orbital strike, defeat
   screen, restart with a new map, and a 390 px wide layout. No browser errors.
   That script was not kept in the project.
+- Later one-off headless-Chrome runs covered the battlefield size and mode
+  dropdowns, large and small canvases, placing and selecting a Tithe Shrine (HUD
+  income, tower panel, no targeting button), and the endless HUD and end screen.
+  No browser errors. Those scripts were not kept either.
 - Map generation was checked over 3000 seeds: connected lanes, no accidental
   adjacency, all maps distinct.
 
@@ -122,8 +126,12 @@ There is no database, so a single container cannot be scaled horizontally.
 - Any player may call the wave early. Every online player gets 1 requisition per
   whole second skipped.
 - A wave ends when everything has spawned and died or leaked. Each online player
-  then gets `35 + 5 × wave`.
-- Clearing wave 20 wins. Lives reaching 0 loses.
+  then gets `content.wave_clear_bonus(wave)`, which is `35 + 5 × wave` up to wave 20 and 135 after.
+- Campaign mode: clearing wave 20 wins. Lives reaching 0 loses.
+- Endless mode (`mode: "endless"`): there is no win. The battle ends only when lives
+  reach 0. Waves 1 to 20 are the normal table; after that see "Endless waves" below.
+  The wave-clear bonus stops growing after wave 20 (`content.wave_clear_bonus`) and
+  so does the help given to latecomers (`25 × min(wave, 20)`).
 
 ### Economy and ownership
 
@@ -152,6 +160,23 @@ With `n` online players, measured when each wave starts:
 
 Spawn gaps are divided by `c` for normal enemies, and enemies alternate between
 lanes when a map has two.
+
+### Endless waves
+
+`content.wave_spec(wave)` returns the wave table entry, and for waves past 20 builds
+one from the table: it loops waves 6 to 20 (`ENDLESS_LOOP_FROM`), which puts a boss
+wave every 5 waves (25, 30, 35, ...). With `x = wave − 20`:
+
+- Normal enemy counts are multiplied by `min(1.5, 1 + 0.02 x)` (reached at wave 45)
+  and their spawn gaps divided by the same, so a wave lasts about as long.
+- Boss count is the template's plus `x ÷ 10` (whole number), so bosses keep multiplying.
+- Health keeps following the same wave formula above (about 27× at wave 40 and 57×
+  at wave 60), so difficulty comes from health, with counts capped to keep the
+  simulation cheap. Speed does not change.
+- Orbital strike damage still grows linearly (`220 + 35 × wave`), so it matters less and less.
+
+Tuning knobs: `ENDLESS_LOOP_FROM`, `ENDLESS_COUNT_GROWTH`, `ENDLESS_COUNT_CAP`,
+`ENDLESS_BOSS_EVERY`, `wave_hp_multiplier`.
 
 ### Combat
 
@@ -240,7 +265,7 @@ There is no version field; client and server ship together.
 | `join` | `room` (int) | |
 | `leave` | | |
 | `chat` | `text` | Whitespace collapsed, cut at 200 characters. |
-| `start` | `difficulty` (optional), `map` (optional object, e.g. `{"size": "large"}`) | Host only. Also restarts after a finished battle. Missing map options take their defaults; unknown keys or values are rejected with an `error`. |
+| `start` | `difficulty`, `mode` (`campaign` or `endless`), `map` (object, e.g. `{"size": "large"}`), all optional | Host only. Also restarts after a finished battle. Missing fields take their defaults (veteran, campaign, medium); unknown values or keys are rejected with an `error`. |
 | `build` | `kind`, `x`, `y` (ints) | |
 | `upgrade`, `sell` | `id` (int) | |
 | `mode` | `id`, `mode` | `first`, `last`, `strong` |
@@ -263,7 +288,7 @@ There is no version field; client and server ship together.
 
 ### `state`
 
-`time`, `phase`, `difficulty`, `wave`, `countdown`, `lives`, `incoming`,
+`time`, `phase`, `mode`, `difficulty`, `wave`, `countdown`, `lives`, `incoming`,
 `players` (`{name, req, online, cd, kills}`), and three positional lists.
 **The client reads these by index, so change both sides together.**
 
@@ -330,6 +355,10 @@ connected.
   PRNG seeded by the map seed so every player sees the same scenery.
 - Drawing happens in tile units; the canvas transform handles size and pixel ratio.
 - The one chat element is moved between the room screen and the battle sidebar.
+- The end screen text depends on `snap.mode`. In endless mode it shows waves cleared
+  (`wave − 1`) and a best-so-far per field size and difficulty, kept in a JS object
+  (`bestCleared`) for the page session only. Nothing is saved on the server or in
+  the browser, and a reload or a late joiner starts from zero.
 - Colours: CSS variables at the top of `style.css`; player and biome colours at
   the top of `app.js`. Player colour follows seat order.
 
@@ -425,6 +454,19 @@ should be equally hard, scale `leak`/`speed` or wave counts per size.
 Tithe Shrines gave the bot a modest edge (about 2 to 4 lives and one or two more
 wins) without breaking anything. 6 to 12 games per cell is rough.
 
+Endless mode (veteran, bot, seeds 100 to 102): the wave reached when the citadel fell.
+
+| Field and players | Waves reached | Longest run |
+|---|---|---|
+| medium, 1 | 35, 35, 19 | 54 min |
+| large, 1 | 50, 20, 30 | 103 min |
+| large, 6 | 45, 33, 33 | 82 min |
+
+Six of these nine deaths were on a boss wave (20, 30, 35, 35, 45, 50), so bosses
+are the wall; bosses get more numerous every 10 waves. Nothing has been tuned
+for endless beyond choosing the defaults. A larger field lets the bot place more
+towers and last longer, and Tithe Shrines were not part of these runs.
+
 Solo and group results differ, and two sets of seeds gave different solo veteran
 rates, so treat 12-game samples as rough. Real player data should override all
 of this.
@@ -439,6 +481,10 @@ Measured on the development machine over three bot games with 6 players:
 - Peak 163 enemies and 132 towers.
 - Largest sampled `state` message about 11.5 KB, so roughly 120 KB/s per client at
   worst, uncompressed.
+
+Endless mode, bot games to wave 33 to 50 on large maps (6 players): peak 217 enemies
+and 246 towers, worst tick 14.5 ms. The enemy count is capped by `ENDLESS_COUNT_CAP`,
+but tower count is limited only by free tiles and money.
 
 Many concurrent rooms were not load-tested. Everything shares one CPU core. The
 obvious costs if it becomes a problem: `_area` scans every enemy for every tower,

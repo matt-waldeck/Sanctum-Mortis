@@ -138,7 +138,7 @@ function changed(key, value) {
 function updateHud() {
   const p = me(); if (!p) return;
   $("lives").textContent = snap.lives;
-  $("wave").textContent = `${snap.wave}/${content.maxWaves}`;
+  $("wave").textContent = snap.mode === "endless" ? snap.wave : `${snap.wave}/${content.maxWaves}`;
   const income = snap.towers.reduce((sum, t) => t[5] === myName ? sum + (content.towers[t[1]].levels[t[4] - 1].income || 0) : sum, 0);
   $("req").textContent = income ? `${p.req} (+${+income.toFixed(2)}/s)` : p.req;
   const call = $("call");
@@ -212,13 +212,24 @@ function renderAllies() {
     return row;
   }));
 }
+const bestCleared = {}; // endless records for this page session, per field size and difficulty
+const waves = n => `${n} wave${n === 1 ? "" : "s"}`;
+
 function renderEnd() {
   const over = snap.phase === "won" || snap.phase === "lost";
   $("end").hidden = !over;
   if (!over || !changed("end", snap.phase)) return;
   const won = snap.phase === "won";
   $("end-title").textContent = won ? "The citadel stands" : "The citadel has fallen";
-  $("end-text").textContent = won ? `All ${content.maxWaves} waves broken on ${map.name}.` : `Overrun at wave ${snap.wave} on ${map.name}.`;
+  let text = won ? `All ${content.maxWaves} waves broken on ${map.name}.` : `Overrun at wave ${snap.wave} on ${map.name}.`;
+  if (snap.mode === "endless") {
+    const cleared = Math.max(0, snap.wave - 1), key = `${map.options.size}/${snap.difficulty}`, before = bestCleared[key] || 0;
+    bestCleared[key] = Math.max(before, cleared);
+    text += ` ${waves(cleared)} cleared. `;
+    if (cleared > before && before > 0) text += "A new best for this session!";
+    else if (bestCleared[key] > 0) text += `Best this session (${SIZE_LABELS[map.options.size].toLowerCase()} field, ${snap.difficulty}): ${waves(bestCleared[key])}.`;
+  }
+  $("end-text").textContent = text;
   $("end-table").replaceChildren(el("tr", {}, el("th", { textContent: "Defender" }), el("th", { textContent: "Kills" })),
     ...[...snap.players].sort((a, b) => b.kills - a.kills).map(q =>
       el("tr", {}, el("td", { textContent: q.name }), el("td", { textContent: q.kills }))));
@@ -268,7 +279,7 @@ $("login-form").onsubmit = e => {
 };
 $("create").onclick = () => send({ t: "create" });
 $("start").onclick = $("again").onclick = () =>
-  send({ t: "start", difficulty: $("difficulty").value, map: { size: $("map-size").value } });
+  send({ t: "start", difficulty: $("difficulty").value, mode: $("mode").value, map: { size: $("map-size").value } });
 for (const b of document.querySelectorAll(".leave")) b.onclick = () => send({ t: "leave" });
 $("call").onclick = () => send({ t: "call" });
 $("strike").onclick = toggleStrike;

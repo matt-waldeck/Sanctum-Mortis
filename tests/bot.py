@@ -46,12 +46,14 @@ def act(game, name, state, order=BUILD_ORDER):
         state["n"] += 1
 
 
-def play(seed, players=1, strikes=True, build=True, dt=1 / 20, size="medium", order=BUILD_ORDER):
+def play(seed, players=1, strikes=True, build=True, dt=1 / 20, size="medium", order=BUILD_ORDER,
+         mode="campaign", stop_wave=None, time_limit=3600):
+    """Play a battle with bots. Endless battles need a stop_wave or a time_limit to end."""
     names = [f"bot{i}" for i in range(players)]
-    game = Game(names, seed, map_options={"size": size})
+    game = Game(names, seed, map_options={"size": size}, mode=mode)
     states = {n: {"n": 0} for n in names}
     step = 0
-    while not game.over and game.time < 3600:
+    while not game.over and game.time < time_limit and not (stop_wave and game.wave >= stop_wave):
         if step % 10 == 0 and build:
             for n in names:
                 act(game, n, states[n], order)

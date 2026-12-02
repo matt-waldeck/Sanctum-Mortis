@@ -172,6 +172,25 @@ class NetTests(unittest.IsolatedAsyncioTestCase):
         small = (await ann.expect("start"))["map"]
         self.assertEqual((small["w"], small["h"]), (21, 15))
 
+    async def test_host_chooses_the_mode(self):
+        ann, bob = await self.client("Ann"), await self.client("Bob")
+        ann.send(t="create")
+        room = (await ann.expect("room"))["id"]
+        bob.send(t="join", room=room)
+        await bob.expect("room")
+        for bad in ("hard", 1, ["endless"], None):
+            ann.send(t="start", mode=bad)
+            await ann.expect("error")
+        ann.send(t="start", mode="endless")
+        await bob.expect("start")
+        self.assertEqual((await bob.expect("state"))["mode"], "endless")
+        self.assertEqual(self.lobby.rooms[room].game.mode, "endless")
+        # Restarting without a mode goes back to the campaign.
+        self.lobby.rooms[room].game.phase = "lost"
+        ann.send(t="start")
+        await bob.expect("start")
+        self.assertEqual(self.lobby.rooms[room].game.mode, "campaign")
+
     async def test_bad_input_does_not_hurt_the_server(self):
         c = await self.client("Eve")
         c.send_raw(b"not json")
