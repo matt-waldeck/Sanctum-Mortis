@@ -4,7 +4,7 @@ Read this first when picking the project up, whether you are a person or an AI
 assistant. [MANIFEST.md](MANIFEST.md) says what each file is. [README.md](../README.md)
 is for people running and playing the game.
 
-State described here: 1 December 2026, version 1 (no version control yet).
+State described here: 1 December 2026, version 1.1.0 (see `CHANGELOG.md`).
 
 ---
 
@@ -564,7 +564,18 @@ The owner has said accounts will come later; no design has been agreed.
 
 ---
 
-## 14. Keeping these files current
+## 14. Releasing
+
+The version lives in one place, `__version__` in `server/__init__.py`. The server logs it
+at startup, and `web.py` puts it on the login screen by replacing the `__VERSION__` token in
+`index.html`. To release: change that string, add an entry to `CHANGELOG.md`, update the
+"State described here" line at the top of this file, and (if you use the GitHub Docker
+workflow, which publishes on `v*.*.*` tags) tag the commit `v<version>`. Bump
+`content.PROTOCOL` and `app.js` too if the messages changed in an incompatible way.
+
+---
+
+## 15. Keeping these files current
 
 Update this file when behaviour, protocol, limits, balance or status changes, and
 `MANIFEST.md` when files are added, removed or change responsibility. Where they

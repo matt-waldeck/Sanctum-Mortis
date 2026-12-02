@@ -21,6 +21,7 @@ button:disabled { opacity: .45; cursor: default; }
 button.primary { background: #5e1a15; border-color: var(--brass); font-family: var(--display);
   font-variant: small-caps; letter-spacing: .08em; font-size: 17px; }
 .muted { color: var(--muted); }
+.version { margin: 14px 0 0; font-size: 12px; text-align: center; }
 .small { font-size: 12px; }
 .error { color: #e0685c; min-height: 1.4em; margin: 0; }
 .centred { min-height: 100%; display: grid; place-items: center; padding: 16px; }
