@@ -249,7 +249,7 @@ class Lobby:
         if any(o.name and o.name.casefold() == name.casefold() for o in self.sessions):
             raise Rejected("Someone is already using that name.")
         s.name = name
-        s.send({"t": "welcome", "name": name, "content": {
+        s.send({"t": "welcome", "name": name, "protocol": C.PROTOCOL, "content": {
             "towers": C.TOWERS, "enemies": C.ENEMIES, "maxWaves": C.MAX_WAVES,
             "maxPlayers": C.MAX_PLAYERS, "sellRefund": C.SELL_REFUND,
             "relicBonus": C.RELIC_RANGE_BONUS, "strikeCooldown": C.STRIKE_COOLDOWN,

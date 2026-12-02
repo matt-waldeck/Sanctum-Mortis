@@ -43,7 +43,7 @@ The owner did not specify these. They are open to change.
 
 **Works, and was checked**
 
-- 24 automated tests pass (Python 3.12 in the assistant's sandbox; the owner's target is 3.13).
+- 25 automated tests pass (Python 3.12 in the assistant's sandbox; the owner's target is 3.13).
 - A one-off two-browser Playwright run covered login, room create and join,
   building, upgrading, targeting, chat, calling a wave, orbital strike, defeat
   screen, restart with a new map, and a 390 px wide layout. No browser errors.
@@ -254,7 +254,9 @@ with `start`. Validation, the protocol and the log line pick it up automatically
 ## 6. Protocol
 
 JSON text frames over one WebSocket at `/ws`. Every message has a type in `t`.
-There is no version field; client and server ship together.
+Client and server ship together. The only version check is `content.PROTOCOL`, sent in `welcome` as `protocol`;
+`app.js` has a matching `const PROTOCOL` and shows a red banner (`#stale`) if they differ. **Bump both when a
+message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py` checks they agree.
 
 ### Client to server
 
@@ -277,7 +279,7 @@ There is no version field; client and server ship together.
 
 | `t` | Fields |
 |---|---|
-| `welcome` | `name`, `content` (towers, enemies, maxWaves, maxPlayers, sellRefund, relicBonus, strikeCooldown, strikeRadius) |
+| `welcome` | `name`, `protocol`, `content` (towers, enemies, maxWaves, maxPlayers, sellRefund, relicBonus, strikeCooldown, strikeRadius) |
 | `rooms` | `rooms`: `[{id, title, players, status, wave}]`, sent to clients not in a room |
 | `room` | `id`, `title`, `host`, `status` (`waiting`, `playing`, `over`), `players`; `you` on the joiner's first copy |
 | `left` | |
@@ -359,6 +361,11 @@ connected.
   (`wave − 1`) and a best-so-far per field size and difficulty, kept in a JS object
   (`bestCleared`) for the page session only. Nothing is saved on the server or in
   the browser, and a reload or a late joiner starts from zero.
+- `web.py` rewrites `index.html` at startup so the script and stylesheet are requested as
+  `app.js?v=<hash of the static files>`. Files are still sent with `no-cache`, and the
+  server ignores the query string. This stops a browser, proxy or CDN from pairing a
+  new page with an old script. Static files are read once at startup, so restart the
+  server after replacing any of them.
 - Colours: CSS variables at the top of `style.css`; player and biome colours at
   the top of `app.js`. Player colour follows seat order.
 
