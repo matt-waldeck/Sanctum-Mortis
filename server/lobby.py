@@ -5,6 +5,7 @@ import logging
 import time
 
 from . import content as C
+from . import mapgen
 from .game import Game, Rejected
 
 log = logging.getLogger("sanctum-mortis")
@@ -103,10 +104,11 @@ class Room:
     def system(self, text):
         self.broadcast({"t": "chat", "from": None, "text": text})
 
-    def start(self, difficulty="veteran"):
+    def start(self, difficulty="veteran", map_options=None):
         self.stop()
-        self.game = Game([s.name for s in self.members], difficulty=difficulty)
-        log.info("room %s: battle started, seed %s", self.id, self.game.map["seed"])
+        self.game = Game([s.name for s in self.members], difficulty=difficulty, map_options=map_options)
+        log.info("room %s: battle started, seed %s, %s", self.id, self.game.map["seed"],
+                 " ".join(f"{k}={v}" for k, v in self.game.map["options"].items()))
         self.broadcast(self.info())
         self.broadcast({"t": "start", "map": self.game.map})
         self.broadcast(self.game.snapshot() | {"events": []})
@@ -208,7 +210,11 @@ class Lobby:
             difficulty = msg.get("difficulty", "veteran")
             if difficulty not in list(C.DIFFICULTIES):
                 raise Rejected("Unknown difficulty.")
-            room.start(difficulty)
+            try:
+                map_options = mapgen.clean_options(msg.get("map"))
+            except ValueError as err:
+                raise Rejected(str(err))
+            room.start(difficulty, map_options)
             return self._publish_rooms()
         game = room.game
         if game is None:

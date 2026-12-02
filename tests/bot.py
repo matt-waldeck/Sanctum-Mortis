@@ -13,19 +13,23 @@ def coverage(game, x, y, radius):
 
 
 def best_tile(game, kind):
-    radius = C.TOWERS[kind]["levels"][0]["range"]
+    radius = C.TOWERS[kind]["levels"][0].get("range")
     taken = {(t.x, t.y) for t in game.towers.values()}
     options = []
     for y, row in enumerate(game.map["tiles"]):
         for x, tile in enumerate(row):
             if tile in (mapgen.GROUND, mapgen.RELIC) and (x, y) not in taken:
+                if radius is None:
+                    # No range (an income tower): tuck it away from the lanes.
+                    options.append((-coverage(game, x, y, 3.0), x, y))
+                    continue
                 r = radius * (C.RELIC_RANGE_BONUS if tile == mapgen.RELIC else 1)
                 options.append((coverage(game, x, y, r), x, y))
     _, x, y = max(options)
     return x, y
 
 
-def act(game, name, state):
+def act(game, name, state, order=BUILD_ORDER):
     """Alternate between new emplacements and upgrades, spending when affordable."""
     p = game.players[name]
     mine = [t for t in game.towers.values() if t.owner == name]
@@ -36,21 +40,21 @@ def act(game, name, state):
             game.upgrade(name, t.id)
             state["n"] += 1
         return
-    kind = BUILD_ORDER[len(mine) % len(BUILD_ORDER)]
+    kind = order[len(mine) % len(order)]
     if p.req >= C.TOWERS[kind]["levels"][0]["cost"]:
         game.build(name, kind, *best_tile(game, kind))
         state["n"] += 1
 
 
-def play(seed, players=1, strikes=True, build=True, dt=1 / 20):
+def play(seed, players=1, strikes=True, build=True, dt=1 / 20, size="medium", order=BUILD_ORDER):
     names = [f"bot{i}" for i in range(players)]
-    game = Game(names, seed)
+    game = Game(names, seed, map_options={"size": size})
     states = {n: {"n": 0} for n in names}
     step = 0
     while not game.over and game.time < 3600:
         if step % 10 == 0 and build:
             for n in names:
-                act(game, n, states[n])
+                act(game, n, states[n], order)
         if strikes and step % 20 == 0 and len(game.enemies) > 8:
             lead = min(game.enemies, key=lambda e: e.remaining)
             for n in names:

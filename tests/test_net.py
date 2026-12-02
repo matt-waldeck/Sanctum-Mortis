@@ -147,6 +147,31 @@ class NetTests(unittest.IsolatedAsyncioTestCase):
         state = await cal.expect("state")
         self.assertEqual([p["name"] for p in state["players"]], ["Ann", "Cal"])
 
+    async def test_host_chooses_the_map_size(self):
+        ann, bob = await self.client("Ann"), await self.client("Bob")
+        ann.send(t="create")
+        room = (await ann.expect("room"))["id"]
+        bob.send(t="join", room=room)
+        await bob.expect("room")
+        bob.send(t="start", map={"size": "large"})
+        self.assertIn("host", (await bob.expect("error"))["msg"])
+        for bad in ({"size": "huge"}, {"size": ["large"]}, {"colour": "red"}, "large", 5):
+            ann.send(t="start", map=bad)
+            await ann.expect("error")
+        ann.send(t="start", map={"size": "large"})
+        large = (await bob.expect("start"))["map"]
+        await ann.expect("start")
+        self.assertEqual((large["w"], large["h"], large["options"]), (36, 24, {"size": "large"}))
+        # Restarting without options falls back to the default, medium.
+        self.lobby.rooms[room].game.phase = "lost"
+        ann.send(t="start")
+        medium = (await ann.expect("start"))["map"]
+        self.assertEqual((medium["w"], medium["h"]), (27, 18))
+        self.lobby.rooms[room].game.phase = "lost"
+        ann.send(t="start", map={"size": "small"})
+        small = (await ann.expect("start"))["map"]
+        self.assertEqual((small["w"], small["h"]), (21, 15))
+
     async def test_bad_input_does_not_hurt_the_server(self):
         c = await self.client("Eve")
         c.send_raw(b"not json")

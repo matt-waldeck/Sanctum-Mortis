@@ -34,7 +34,7 @@ class Tower:
 
     @property
     def range(self):
-        return self.stats["range"] * (C.RELIC_RANGE_BONUS if self.relic else 1.0)
+        return self.stats.get("range", 0.0) * (C.RELIC_RANGE_BONUS if self.relic else 1.0)
 
 
 class Enemy:
@@ -54,9 +54,9 @@ class Enemy:
 
 
 class Game:
-    def __init__(self, names, seed=None, difficulty="veteran"):
+    def __init__(self, names, seed=None, difficulty="veteran", map_options=None):
         self.difficulty = difficulty
-        self.map = mapgen.generate(seed)
+        self.map = mapgen.generate(seed, map_options)
         self.players = {n: Player(n) for n in names}
         self.towers = {}
         self.enemies = []
@@ -251,6 +251,7 @@ class Game:
         self.time += dt
         for p in self.players.values():
             p.strike_cd = max(0.0, p.strike_cd - dt)
+        self._collect_income(dt)
 
         if self.phase == "build":
             self.countdown -= dt
@@ -284,6 +285,14 @@ class Game:
             self.phase = "build"
             self.countdown = C.BUILD_TIME
             self.pending = [s for s in self.pending if s[1] == "strike"]
+
+    def _collect_income(self, dt):
+        """Passive income towers pay their owner, but only while the owner is online."""
+        for t in self.towers.values():
+            income = t.stats.get("income")
+            owner = self.players.get(t.owner)
+            if income and owner and owner.online:
+                owner.req += income * dt
 
     def _update_slows(self):
         for e in self.enemies:
@@ -331,7 +340,7 @@ class Game:
 
     def _fire_towers(self, dt):
         for t in self.towers.values():
-            if t.kind == "obelisk":
+            if "rate" not in t.stats:  # obelisks and tithe shrines never fire
                 continue
             t.cooldown = max(0.0, t.cooldown - dt)
             if t.cooldown > 0:

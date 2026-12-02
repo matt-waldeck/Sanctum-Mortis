@@ -66,6 +66,16 @@ TOWERS = {
             {"cost": 320, "damage": 75, "rate": 1.35, "range": 3.4, "chain": 5},
         ],
     },
+    # Does not fight. "income" is requisition per second paid to the tower's owner
+    # while they are online, in build phases and waves alike. It has no range.
+    "tithe": {
+        "name": "Tithe Shrine", "desc": "Gathers offerings for its owner. Deals no damage.",
+        "levels": [
+            {"cost": 90, "income": 0.3},
+            {"cost": 80, "income": 0.55},
+            {"cost": 140, "income": 0.85},
+        ],
+    },
 }
 
 # speed: tiles per second. armor: flat damage removed from each hit.

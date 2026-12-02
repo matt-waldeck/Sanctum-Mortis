@@ -9,6 +9,7 @@ const BIOMES = {
   rust:   { ground: "#47281c", speck: "#5e3826", path: "#8a6440", edge: "#2b160f", rock: "#8e5a3c", label: "Rust desert" },
   blight: { ground: "#2b3524", speck: "#3d4a2f", path: "#5f5a3c", edge: "#171e13", rock: "#6c7a4a", label: "Blight marsh" },
 };
+const SIZE_LABELS = { small: "Small", medium: "Medium", large: "Large" };
 const MODES = { first: "Nearest the citadel", last: "Furthest back", strong: "Toughest" };
 
 let ws, content, myName = "", room = null, wasIdentified = false, rejoin = null, retries = 0;
@@ -113,7 +114,7 @@ function startBattle(m) {
   buildKind = null; striking = false; selectedId = null;
   for (const k in sigs) delete sigs[k];
   $("end").hidden = true;
-  $("world").textContent = `${m.name}. ${BIOMES[m.biome].label}. Seed ${m.seed}`;
+  $("world").textContent = `${m.name}. ${BIOMES[m.biome].label}. ${SIZE_LABELS[m.options.size]} field. Seed ${m.seed}`;
   show("game");
   addChat(null, `Deploying to ${m.name}.`);
 }
@@ -138,7 +139,8 @@ function updateHud() {
   const p = me(); if (!p) return;
   $("lives").textContent = snap.lives;
   $("wave").textContent = `${snap.wave}/${content.maxWaves}`;
-  $("req").textContent = p.req;
+  const income = snap.towers.reduce((sum, t) => t[5] === myName ? sum + (content.towers[t[1]].levels[t[4] - 1].income || 0) : sum, 0);
+  $("req").textContent = income ? `${p.req} (+${+income.toFixed(2)}/s)` : p.req;
   const call = $("call");
   const building = snap.phase === "build";
   call.disabled = !building;
@@ -181,7 +183,7 @@ function renderSelected() {
     el("p", { textContent: statLine(d.levels[level - 1]) }));
   const row = el("div", { className: "row" });
   if (command && next) row.append(el("button", { textContent: `Upgrade ${next.cost} (U)`, disabled: p.req < next.cost, onclick: upgrade }));
-  if (command && kind !== "obelisk") row.append(el("button", { textContent: `Target: ${MODES[mode]} (T)`, onclick: cycleMode }));
+  if (command && content.towers[kind].levels[0].rate) row.append(el("button", { textContent: `Target: ${MODES[mode]} (T)`, onclick: cycleMode }));
   if (owner === myName) row.append(el("button", { textContent: `Dismantle +${Math.floor(invested * content.sellRefund)} (X)`, onclick: sell }));
   if (command && next) box.append(el("p", { className: "muted small", textContent: "Next rank: " + statLine(next) }));
   box.append(row);
@@ -190,7 +192,8 @@ function statLine(s) {
   const out = [];
   if (s.damage) out.push(`Damage ${s.damage}`, `${s.rate}/s`);
   if (s.slow) out.push(`Slow ${Math.round(s.slow * 100)}%`);
-  out.push(`Range ${s.range}`);
+  if (s.income) out.push(`Income +${s.income}/s`);
+  if (s.range) out.push(`Range ${s.range}`);
   if (s.chain) out.push(`Leaps to ${s.chain}`);
   return out.join(", ");
 }
@@ -264,7 +267,8 @@ $("login-form").onsubmit = e => {
   if (!ws || ws.readyState === WebSocket.CLOSED) connect($("name").value);
 };
 $("create").onclick = () => send({ t: "create" });
-$("start").onclick = $("again").onclick = () => send({ t: "start", difficulty: $("difficulty").value });
+$("start").onclick = $("again").onclick = () =>
+  send({ t: "start", difficulty: $("difficulty").value, map: { size: $("map-size").value } });
 for (const b of document.querySelectorAll(".leave")) b.onclick = () => send({ t: "leave" });
 $("call").onclick = () => send({ t: "call" });
 $("strike").onclick = toggleStrike;
@@ -279,8 +283,8 @@ $("chat-form").onsubmit = e => {
 document.addEventListener("keydown", e => {
   shiftDown = e.shiftKey;
   if (/INPUT|SELECT/.test(e.target.tagName) || $("game").hidden || e.ctrlKey || e.metaKey || e.altKey) return;
-  const k = e.key.toLowerCase(), digit = /^Digit([1-6])$/.exec(e.code);
-  if (digit) pick(Object.keys(content.towers)[digit[1] - 1]);
+  const k = e.key.toLowerCase(), digit = /^Digit([1-9])$/.exec(e.code);
+  if (digit) { const kind = Object.keys(content.towers)[digit[1] - 1]; if (kind) pick(kind); }
   else if (k === "escape") cancel();
   else if (k === "u") upgrade();
   else if (k === "x") sell();
@@ -481,6 +485,12 @@ function drawTower(g, kind, x, y, level, angle, colour, time) {
       disc(g, Math.cos(a) * 0.36, Math.sin(a) * 0.36, 0.07, "#d9d2ff");
     }
     disc(g, 0, 0, 0.12, "#eeeaff");
+  } else if (kind === "tithe") {
+    const p = (Math.sin(time * 1.6 + x * 2 + y) + 1) / 2;
+    poly(g, [[-0.26, 0.3], [-0.2, 0.12], [0.2, 0.12], [0.26, 0.3]], "#4a3d22", "#17151a", 0.05); // plinth
+    disc(g, 0, 0.0, 0.2, "#a98225", "#17151a", 0.05); // offering bowl
+    disc(g, 0, -0.03, 0.12 + p * 0.03, "#e8c45a");
+    for (const o of [-0.07, 0.06]) disc(g, o, -0.16 - p * 0.04, 0.04, "#fff0b0"); // rising coins
   }
   g.restore();
   for (let i = 0; i < level - 1; i++) { // rank studs
@@ -615,7 +625,7 @@ function frame(now) {
   const selected = selectedId !== null && towerById(selectedId);
   if (selected) {
     const [, kind, x, y, level] = selected, s = content.towers[kind].levels[level - 1];
-    rangeCircle(g, x + 0.5, y + 0.5, s.range * (map.tiles[y][x] === "*" ? content.relicBonus : 1), s.min_range, true);
+    if (s.range) rangeCircle(g, x + 0.5, y + 0.5, s.range * (map.tiles[y][x] === "*" ? content.relicBonus : 1), s.min_range, true);
   }
   for (const [, kind, x, y, level, owner, , angle] of snap.towers)
     drawTower(g, kind, x + 0.5, y + 0.5, level, angle, colourOf(owner), time);
@@ -644,7 +654,8 @@ function frame(now) {
     const x = Math.floor(hover.x), y = Math.floor(hover.y), c = map.tiles[y]?.[x];
     const s = content.towers[buildKind].levels[0], p = me();
     const ok = (c === "." || c === "*") && !snap.towers.some(t => t[2] === x && t[3] === y) && p && p.req >= s.cost;
-    rangeCircle(g, x + 0.5, y + 0.5, s.range * (c === "*" ? content.relicBonus : 1), s.min_range, ok);
+    if (s.range) rangeCircle(g, x + 0.5, y + 0.5, s.range * (c === "*" ? content.relicBonus : 1), s.min_range, ok);
+    else disc(g, x + 0.5, y + 0.5, 0.5, ok ? "#e4dac41a" : "#d0402a22", ok ? "#e4dac4aa" : "#d0402a", 0.04);
     g.globalAlpha = ok ? 0.8 : 0.35;
     drawTower(g, buildKind, x + 0.5, y + 0.5, 1, -Math.PI / 2, p ? colourOf(myName) : "#fff", time);
     g.globalAlpha = 1;

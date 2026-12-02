@@ -20,7 +20,7 @@ Settings: `PORT` (default 8080), `HOST` (default 0.0.0.0).
 
 1. Enter a name.
 2. Open a war room, or join one (up to 6 players).
-3. The host picks a difficulty and begins. Each battle gets a new random map.
+3. The host picks a difficulty and a battlefield size (small, medium or large) and begins. Each battle gets a new random map.
 4. Hold the citadel through 20 waves. Lives are shared; requisition (money) is your own.
 
 | Emplacement     | Role                                      |
@@ -31,6 +31,7 @@ Settings: `PORT` (default 8080), `HOST` (default 0.0.0.0).
 | Sunlance        | Heavy single hits, pierces armour         |
 | Null Obelisk    | Slows enemies                             |
 | Storm Reliquary | Chain lightning                           |
+| Tithe Shrine    | Deals no damage; pays its owner requisition |
 
 - Gold-marked "hallowed ground" gives +25% range.
 - Each player has an orbital strike on a cooldown.
@@ -39,13 +40,13 @@ Settings: `PORT` (default 8080), `HOST` (default 0.0.0.0).
 - If you drop out, rejoin the same room with the same name to get your seat back.
   A battle with nobody in it pauses, and is removed after about 2 minutes.
 
-Keys: `1`-`6` build, `U` upgrade, `X` dismantle, `T` targeting order, `Q` orbital
+Keys: `1`-`7` build, `U` upgrade, `X` dismantle, `T` targeting order, `Q` orbital
 strike, `Space` call wave, `Esc` or right-click cancel, `Shift`-click place several.
 
 ## Developing
 
-Start with [CONTEXT.md](CONTEXT.md) (design, protocol, recipes, known issues) and
-[MANIFEST.md](MANIFEST.md) (what each file does).
+Start with [agent/CONTEXT.md](agent/CONTEXT.md) (design, protocol, recipes, known issues) and
+[agent/MANIFEST.md](agent/MANIFEST.md) (what each file does).
 
 ## Layout
 

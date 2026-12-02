@@ -18,8 +18,33 @@ class MapTests(unittest.TestCase):
         self.assertNotEqual(Game(["a"]).map["tiles"], Game(["a"]).map["tiles"])
 
     def test_lanes_are_connected_and_never_touch_by_accident(self):
+        for size in mapgen.SIZES:
+            self.check_lanes(size)
+
+    def test_sizes_scale_the_map(self):
+        dims = {}
+        for size, spec in mapgen.SIZES.items():
+            m = mapgen.generate(11, {"size": size})
+            dims[size] = (m["w"], m["h"])
+            self.assertEqual((m["w"], m["h"]), (spec["cols"] * 3, spec["rows"] * 3))
+            self.assertEqual(len(m["tiles"]), m["h"])
+            self.assertTrue(all(len(row) == m["w"] for row in m["tiles"]))
+            self.assertEqual(m["options"], {"size": size})
+        self.assertEqual(dims["medium"], (27, 18))  # the original battlefield
+        self.assertLess(dims["small"][0] * dims["small"][1], dims["medium"][0] * dims["medium"][1])
+        self.assertLess(dims["medium"][0] * dims["medium"][1], dims["large"][0] * dims["large"][1])
+        self.assertEqual(mapgen.generate(7), mapgen.generate(7, {"size": "medium"}))  # medium is the default
+        self.assertNotEqual(mapgen.generate(7, {"size": "small"})["tiles"], mapgen.generate(7)["tiles"])
+
+    def test_bad_map_options_are_refused(self):
+        for bad in ({"size": "huge"}, {"size": 3}, {"colour": "red"}, "large", ["large"]):
+            with self.assertRaises(ValueError):
+                mapgen.clean_options(bad)
+        self.assertEqual(mapgen.clean_options(None), {"size": "medium"})
+
+    def check_lanes(self, size):
         for seed in range(500):
-            m = mapgen.generate(seed)
+            m = mapgen.generate(seed, {"size": size})
             links = {}
             for path in m["paths"]:
                 self.assertEqual(path[-1], m["citadel"], seed)
@@ -84,8 +109,38 @@ class RuleTests(unittest.TestCase):
         g = play(seed=1, build=False, strikes=False)
         self.assertEqual((g.phase, g.lives), ("lost", 0))
 
+    def test_tithe_shrine_pays_its_online_owner(self):
+        g = Game(["ann", "bob"], seed=5)
+        t = g.build("ann", "tithe", *best_tile(g, "tithe"))
+        before = {n: p.req for n, p in g.players.items()}
+        run(g, 10)
+        self.assertAlmostEqual(g.players["ann"].req - before["ann"], 10 * C.TOWERS["tithe"]["levels"][0]["income"], places=3)
+        self.assertEqual(g.players["bob"].req, before["bob"])  # income is not shared
+        g.upgrade("ann", t.id)
+        before = g.players["ann"].req
+        run(g, 10)
+        self.assertAlmostEqual(g.players["ann"].req - before, 10 * C.TOWERS["tithe"]["levels"][1]["income"], places=3)
+        g.players["ann"].online = False  # nothing accrues while the owner is away
+        before = g.players["ann"].req
+        run(g, 5)
+        self.assertEqual(g.players["ann"].req, before)
+
+    def test_tithe_shrine_does_not_fight(self):
+        g = Game(["a"], seed=5)
+        g.players["a"].req = 1000
+        t = g.build("a", "tithe", *best_tile(g, "tithe"))
+        g.call_wave("a")
+        run(g, 30)
+        fired = {"shot", "beam", "flame", "chain", "lob", "boom"}
+        self.assertFalse([e for e in g.drain_events() if e[0] in fired])
+        self.assertEqual(g.players["a"].kills, 0)
+        self.assertEqual(t.range, 0)
+        self.assertEqual(t.angle, 0.0)
+
     def test_every_tower_deals_damage_or_slows(self):
         for kind in C.TOWERS:
+            if "income" in C.TOWERS[kind]["levels"][0]:
+                continue  # covered by the tithe tests
             g = Game(["a"], seed=5)
             g.players["a"].req = 1000
             g.build("a", kind, *best_tile(g, kind))
