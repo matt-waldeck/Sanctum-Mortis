@@ -110,13 +110,28 @@ function addChat(from, text) {
   log.scrollTop = log.scrollHeight;
 }
 
+// ---------------------------------------------------------------- world info popover
+function worldInfo(open) {
+  $("world-info").hidden = !open;
+  $("world").setAttribute("aria-expanded", String(open));
+}
+$("world").onclick = () => worldInfo($("world-info").hidden);
+document.addEventListener("pointerdown", e => {
+  if (!$("world-info").hidden && !$("world-box").contains(e.target)) worldInfo(false);
+}, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape") worldInfo(false); });
+
 // ---------------------------------------------------------------- battle state
 function startBattle(m) {
   map = m; snap = prev = null; effects = []; flash = 0;
   buildKind = null; striking = false; selectedId = null;
   for (const k in sigs) delete sigs[k];
   $("end").hidden = true;
-  $("world").textContent = `${m.name}. ${BIOMES[m.biome].label}. ${SIZE_LABELS[m.options.size]} field. Seed ${m.seed}`;
+  $("world").textContent = m.name;
+  $("world-type").textContent = BIOMES[m.biome].label;
+  $("world-size").textContent = `${SIZE_LABELS[m.options.size]} (${m.w} \u00d7 ${m.h})`;
+  $("world-seed").textContent = m.seed;
+  worldInfo(false);
   show("game");
   addChat(null, `Deploying to ${m.name}.`);
 }

@@ -40,7 +40,16 @@ button.primary { background: #5e1a15; border-color: var(--brass); font-family: v
   border-bottom: 2px solid var(--edge); flex-wrap: wrap; }
 .stat span { display: block; font-size: 12px; color: var(--muted); }
 .stat b { font: 700 22px var(--display); color: var(--brass); font-variant-numeric: tabular-nums; }
-#world { flex: 1; font-family: var(--display); color: var(--muted); text-align: right; }
+#world-box { flex: 1; position: relative; display: flex; justify-content: flex-end; }
+#world { background: none; border: 0; padding: 4px 6px; font-family: var(--display); font-size: 15px; color: var(--muted); }
+#world::after { content: " \25BE"; font-size: 12px; }
+#world:hover, #world[aria-expanded="true"] { color: var(--brass); }
+#world-info { position: absolute; top: calc(100% + 6px); right: 0; z-index: 6; margin: 0; padding: 10px 14px;
+  display: grid; grid-template-columns: auto auto; gap: 4px 16px; min-width: 220px; background: var(--panel);
+  border: 1px solid var(--edge); border-radius: 6px; box-shadow: 0 6px 18px #000a; text-align: left; }
+#world-info dt { color: var(--muted); font-size: 12px; align-self: center; }
+#world-info dd { margin: 0; text-align: right; }
+#world-seed { font-family: ui-monospace, Consolas, monospace; user-select: all; }
 #call { min-width: 210px; }
 main { flex: 1; display: flex; min-height: 0; }
 #field { flex: 1; position: relative; min-width: 0; min-height: 0; }
@@ -85,5 +94,5 @@ aside { width: 300px; overflow-y: auto; padding: 10px; background: var(--panel);
   #field { height: 68vw; flex: none; }
   aside { width: 100%; border-left: 0; overflow: visible; }
   #hud { gap: 14px; }
-  #world { display: none; }
+  #world-box { display: none; }
 }

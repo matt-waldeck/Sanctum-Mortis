@@ -361,6 +361,10 @@ connected.
   (`wave − 1`) and a best-so-far per field size and difficulty, kept in a JS object
   (`bestCleared`) for the page session only. Nothing is saved on the server or in
   the browser, and a reload or a late joiner starts from zero.
+- The top bar shows only the world name (`#world`, a button). Clicking it toggles a
+  popover (`#world-info`) with world type, size and seed (`worldInfo()`); it closes on a
+  click anywhere outside it, on Escape, and when a new battle starts. Hidden on narrow
+  screens along with the old header text.
 - `web.py` rewrites `index.html` at startup so the script and stylesheet are requested as
   `app.js?v=<hash of the static files>`. Files are still sent with `no-cache`, and the
   server ignores the query string. This stops a browser, proxy or CDN from pairing a

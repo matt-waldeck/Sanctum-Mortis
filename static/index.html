@@ -65,7 +65,14 @@
     <div class="stat"><span>Citadel</span><b id="lives"></b></div>
     <div class="stat"><span>Wave</span><b id="wave"></b></div>
     <div class="stat"><span>Requisition</span><b id="req"></b></div>
-    <div id="world"></div>
+    <div id="world-box">
+      <button id="world" aria-haspopup="true" aria-expanded="false" aria-controls="world-info" title="About this world"></button>
+      <dl id="world-info" hidden>
+        <dt>World type</dt><dd id="world-type"></dd>
+        <dt>Size</dt><dd id="world-size"></dd>
+        <dt>Seed</dt><dd id="world-seed"></dd>
+      </dl>
+    </div>
     <button id="call" title="Space"></button>
   </header>
   <main>
