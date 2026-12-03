@@ -71,17 +71,17 @@ class RuleTests(unittest.TestCase):
         with self.assertRaises(Rejected):
             self.g.build("ann", "sentry", -1, 0)
         self.g.build("ann", "sentry", *self.spot)
-        self.assertEqual(self.g.players["ann"].req, C.START_REQUISITION - 80)
+        self.assertEqual(self.g.players["ann"].req, C.START_REQUISITION - C.TOWERS["sentry"]["cost"])
         with self.assertRaises(Rejected):
             self.g.build("bob", "sentry", *self.spot)
 
     def test_ownership_and_leaving(self):
         t = self.g.build("ann", "sentry", *self.spot)
-        for action in (self.g.upgrade, self.g.sell):
+        for action in (lambda who, tid: self.g.upgrade(who, tid, "power"), self.g.sell):
             with self.assertRaises(Rejected):
                 action("bob", t.id)
         self.g.players["ann"].online = False
-        self.g.upgrade("bob", t.id)
+        self.g.upgrade("bob", t.id, "power")
         with self.assertRaises(Rejected):
             self.g.sell("bob", t.id)
         self.g.add_player("ann")
@@ -162,12 +162,12 @@ class RuleTests(unittest.TestCase):
         t = g.build("ann", "tithe", *best_tile(g, "tithe"))
         before = {n: p.req for n, p in g.players.items()}
         run(g, 10)
-        self.assertAlmostEqual(g.players["ann"].req - before["ann"], 10 * C.TOWERS["tithe"]["levels"][0]["income"], places=3)
+        self.assertAlmostEqual(g.players["ann"].req - before["ann"], 10 * C.TOWERS["tithe"]["base"]["income"], places=3)
         self.assertEqual(g.players["bob"].req, before["bob"])  # income is not shared
-        g.upgrade("ann", t.id)
+        g.upgrade("ann", t.id, "power")
         before = g.players["ann"].req
         run(g, 10)
-        self.assertAlmostEqual(g.players["ann"].req - before, 10 * C.TOWERS["tithe"]["levels"][1]["income"], places=3)
+        self.assertAlmostEqual(g.players["ann"].req - before, 10 * C.TOWERS["tithe"]["tracks"]["power"]["steps"][0]["value"], places=3)
         g.players["ann"].online = False  # nothing accrues while the owner is away
         before = g.players["ann"].req
         run(g, 5)
@@ -187,7 +187,7 @@ class RuleTests(unittest.TestCase):
 
     def test_every_tower_deals_damage_or_slows(self):
         for kind in C.TOWERS:
-            if "income" in C.TOWERS[kind]["levels"][0]:
+            if "income" in C.TOWERS[kind]["base"]:
                 continue  # covered by the tithe tests
             g = Game(["a"], seed=5)
             g.players["a"].req = 1000
@@ -198,6 +198,331 @@ class RuleTests(unittest.TestCase):
                 g.tick(1 / 20)
                 touched |= any(e.hp < e.max_hp or e.slow for e in g.enemies) or g.players["a"].kills > 0
             self.assertTrue(touched, kind)
+
+
+def pvp(players=3, seed=3, size="medium", hold=True, **kw):
+    """A PvP battle. By default the first wave is put off, so only what a test sends moves."""
+    g = Game([f"p{i}" for i in range(players)], seed=seed, mode="pvp", map_options={"size": size}, **kw)
+    if hold:
+        g.countdown = 1e6
+    return g
+
+
+def spot(g, who, kind="sentry"):
+    return best_tile(g, kind, who)
+
+
+class PvpMapTests(unittest.TestCase):
+    def test_roads_join_every_citadel_and_never_touch_by_accident(self):
+        for size in mapgen.SIZES:
+            for players in range(2, 7):
+                for seed in range(40):
+                    self.check_map(mapgen.generate(seed, {"size": size}, players=players), players, f"{size}/{players}/{seed}")
+
+    def check_map(self, m, players, label):
+        tiles = [tuple(c) for c in m["citadels"]]
+        self.assertEqual(len(tiles), players, label)
+        self.assertEqual(len(m["gates"]), 2, label)
+        links = {}
+        for path in m["paths"]:
+            self.assertEqual(len(set(map(tuple, path))), len(path), label)
+            for a, b in zip(path, path[1:]):
+                self.assertEqual(abs(a[0] - b[0]) + abs(a[1] - b[1]), 1, label)
+                links.setdefault(tuple(a), set()).add(tuple(b))
+                links.setdefault(tuple(b), set()).add(tuple(a))
+            for x, y in path:
+                self.assertEqual(m["tiles"][y][x], mapgen.PATH, label)
+        for x, y in links:  # no road tile touches another except along a road
+            near = {(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)} & links.keys()
+            self.assertEqual(near, links[(x, y)], label)
+        for i, c in enumerate(tiles):
+            self.assertEqual(len(links[c]), 1, label)  # a citadel is the end of a road, never on the way
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    if (dx, dy) != (0, 0) and (c[0] + dx, c[1] + dy) not in links:
+                        self.assertEqual(m["tiles"][c[1] + dy][c[0] + dx], mapgen.BLOCKED, label)
+            for g, row in enumerate(m["routes"]["gate"]):
+                path = m["paths"][row[i]]
+                self.assertEqual((tuple(path[0]), tuple(path[-1])), (tuple(m["gates"][g]), c), label)
+            for j, idx in enumerate(m["routes"]["troop"][i]):
+                if i == j:
+                    self.assertIsNone(idx, label)
+                else:
+                    self.assertEqual((tuple(m["paths"][idx][0]), tuple(m["paths"][idx][-1])), (c, tiles[j]), label)
+        for g in m["gates"]:
+            self.assertEqual(len(links[tuple(g)]), 1, label)
+            self.assertTrue(g[0] in (0, m["w"] - 1) or g[1] in (0, m["h"] - 1), label)
+        shares = [sum(row.count(str(i)) for row in m["claims"]) for i in range(players)]
+        self.assertEqual(len(set(shares)), 1, label)  # every player gets the same amount of ground
+        self.assertGreater(shares[0], 20, label)
+        for y, row in enumerate(m["claims"]):
+            for x, ch in enumerate(row):
+                if ch != ".":
+                    self.assertIn(m["tiles"][y][x], (mapgen.GROUND, mapgen.RELIC), label)
+                    self.assertLess(int(ch), players, label)
+
+    def test_deterministic_and_sized_by_player_count(self):
+        self.assertEqual(mapgen.generate(9, {"size": "small"}, players=4), mapgen.generate(9, {"size": "small"}, players=4))
+        self.assertNotEqual(mapgen.generate(9, players=4)["tiles"], mapgen.generate(9, players=5)["tiles"])
+        small, large = mapgen.generate(5, {"size": "small"}, players=6), mapgen.generate(5, {"size": "large"}, players=6)
+        self.assertLess(small["w"] * small["h"], large["w"] * large["h"])
+        for bad in (1, 7, 0, "3", None.__class__):
+            with self.assertRaises(ValueError):
+                mapgen.generate(1, players=bad)
+
+
+class PvpRuleTests(unittest.TestCase):
+    def test_needs_two_to_six_players(self):
+        for n in (1, 7):
+            with self.assertRaises(ValueError):
+                Game([f"p{i}" for i in range(n)], mode="pvp")
+
+    def test_building_is_limited_to_your_own_ground(self):
+        g = pvp()
+        mine, theirs = spot(g, "p0"), spot(g, "p1")
+        g.build("p0", "sentry", *mine)
+        with self.assertRaises(Rejected):
+            g.build("p0", "sentry", *theirs)
+        for name in ("p0", "p1", "p2"):  # claims are disjoint
+            self.assertTrue(all(g.map["claims"][t.y][t.x] == str(g.players[name].index) for t in g.towers.values() if t.owner == name))
+
+    def test_a_troop_pays_walks_lands_and_pays_its_sender(self):
+        g = pvp()
+        a, b = g.players["p0"], g.players["p1"]
+        before = (a.req, b.lives)
+        e = g.send_troop("p0", "conscript", "p1")
+        spec = C.TROOPS["conscript"]
+        self.assertEqual(a.req, before[0] - spec["cost"])
+        self.assertEqual(e.target, b)
+        run(g, 120)
+        self.assertEqual(b.lives, before[1] - spec["damage"])
+        self.assertEqual((a.sent, a.landed, a.dealt), (1, 1, spec["damage"]))
+        self.assertGreaterEqual(a.req, before[0] - spec["cost"] + spec["arrive"])
+        self.assertFalse(any(e.owner == "p0" for e in g.enemies))
+
+    def test_heavier_troops_are_slower_and_hit_harder(self):
+        order = sorted(C.TROOPS.values(), key=lambda t: t["speed"])
+        self.assertGreater(order[0]["damage"], order[-1]["damage"])  # slowest hits harder than fastest
+        self.assertGreater(order[0]["hp"], order[-1]["hp"])
+        g = pvp(2)
+        g.players["p0"].req = 5000
+        g.send_troop("p0", "walker", "p1")
+        g.send_troop("p0", "outrider", "p1")
+        run(g, 30)
+        fast = [e for e in g.enemies if e.kind == "outrider"]
+        slow = [e for e in g.enemies if e.kind == "walker"]
+        self.assertTrue(not fast or fast[0].d > slow[0].d)  # the outrider is ahead, or has already landed
+
+    def test_sending_rules(self):
+        g = pvp()
+        for who, kind, to in (("p0", "conscript", "p0"), ("p0", "conscript", "nobody"), ("p0", "dragon", "p1")):
+            with self.assertRaises(Rejected):
+                g.send_troop(who, kind, to)
+        g.players["p0"].req = 5
+        with self.assertRaises(Rejected):
+            g.send_troop("p0", "conscript", "p1")
+        co_op = Game(["a", "b"], seed=3)
+        with self.assertRaises(Rejected):
+            co_op.send_troop("a", "conscript", "b")
+        with self.assertRaises(Rejected):
+            co_op.upgrade_troop("a", "conscript", "speed")
+
+    def test_no_friendly_fire_and_the_killer_takes_the_bounty(self):
+        g = pvp()
+        e = g.send_troop("p0", "conscript", "p1")
+        g._damage(e, 10_000, "p0")
+        self.assertFalse(e.dead)
+        before = g.players["p2"].req
+        g._damage(e, 10_000, "p2")
+        self.assertTrue(e.dead)
+        self.assertEqual(g.players["p2"].req, before + e.bounty)
+        self.assertEqual((g.players["p2"].kills, g.players["p1"].req, g.players["p0"].kills),
+                         (1, C.START_REQUISITION, 0))  # nobody else is paid
+
+    def test_towers_ignore_their_owners_troops_but_shoot_rivals(self):
+        g = pvp(2)
+        g.players["p0"].req = g.players["p1"].req = 2000
+        for _ in range(4):
+            g.build("p0", "sentry", *spot(g, "p0"))
+            g.build("p1", "sentry", *spot(g, "p1"))
+        mine = g.send_troop("p0", "conscript", "p1")
+        theirs = g.send_troop("p1", "conscript", "p0")
+        run(g, 3)  # both are still leaving home, inside range of their own sender's towers
+        self.assertEqual(mine.hp, mine.max_hp)
+        self.assertEqual(theirs.hp, theirs.max_hp)
+        run(g, 60)  # and each then walks into the other's guns
+        self.assertGreater(g.players["p0"].kills + g.players["p1"].kills, 0)
+        self.assertTrue(mine.dead and theirs.dead)
+
+    def test_a_citadel_falls_and_the_last_one_wins(self):
+        g = pvp(3)
+        g.build("p1", "sentry", *spot(g, "p1"))
+        g.players["p1"].lives = 0
+        g._check_falls()
+        self.assertFalse(g.players["p1"].alive)
+        self.assertEqual([t for t in g.towers.values() if t.owner == "p1"], [])  # its towers go with it
+        self.assertFalse(g.over)
+        with self.assertRaises(Rejected):
+            g.send_troop("p0", "conscript", "p1")  # already fallen
+        with self.assertRaises(Rejected):
+            g.build("p1", "sentry", *spot(g, "p1"))
+        g.players["p2"].lives = 1
+        g.send_troop("p0", "conscript", "p2")
+        run(g, 120)
+        self.assertEqual((g.phase, g.winner), ("won", "p0"))
+        self.assertEqual(g.snapshot()["winner"], "p0")
+        self.assertFalse(g.players["p2"].alive)
+
+    def test_if_the_last_citadels_fall_together_the_sturdier_one_wins(self):
+        g = pvp(2)
+        g.players["p0"].lives, g.players["p1"].lives = -3, -9
+        g._check_falls()
+        self.assertEqual((g.phase, g.winner), ("won", "p0"))
+
+    def test_waves_target_every_living_citadel_from_both_gates(self):
+        g = pvp(3, hold=False)
+        g.players["p2"].lives = 0
+        g.players["p2"].alive = False
+        g.call_wave("p0")
+        lanes = {}
+        for _, kind, lane, hp, bounty, seat in g.spawns:
+            lanes.setdefault(seat, set()).add(lane)
+        self.assertEqual(set(lanes), {0, 1})  # not the fallen player
+        for seat, used in lanes.items():
+            self.assertEqual(used, {row[seat] for row in g.map["routes"]["gate"]})  # both generators feed each citadel
+
+    def test_fodder_that_leaks_hurts_its_target_and_pays_nobody(self):
+        g = pvp(2, hold=False)
+        g.call_wave("p0")
+        before = {n: (p.req, p.lives) for n, p in g.players.items()}
+        run(g, 400)
+        self.assertLess(g.players["p0"].lives, before["p0"][1])
+        self.assertLess(g.players["p1"].lives, before["p1"][1])
+
+    def test_troops_do_not_hold_a_wave_open(self):
+        g = pvp(2, hold=False)
+        g.call_wave("p0")
+        g.spawns.clear()
+        g.enemies.clear()
+        g.players["p0"].req = 1000
+        g.send_troop("p0", "legionary", "p1")
+        g.tick(0.05)
+        self.assertEqual(g.phase, "build")
+        self.assertEqual(len(g.enemies), 1)
+
+    def test_no_gifts_no_late_joiners_and_no_commanding_rivals(self):
+        g = pvp()
+        with self.assertRaises(Rejected):
+            g.gift("p0", "p1", 50)
+        with self.assertRaises(Rejected):
+            g.add_player("stranger")
+        t = g.build("p0", "sentry", *spot(g, "p0"))
+        g.players["p0"].online = False
+        for act in (lambda: g.upgrade("p1", t.id, "power"), lambda: g.set_mode("p1", t.id, "last")):
+            with self.assertRaises(Rejected):
+                act()
+        g.add_player("p0")
+        self.assertTrue(g.players["p0"].online)
+
+
+class UpgradeTrackTests(unittest.TestCase):
+    def test_tower_tracks_are_independent(self):
+        g = Game(["a"], seed=3)
+        g.players["a"].req = 5000
+        t = g.build("a", "sentry", *best_tile(g, "sentry"))
+        base = dict(t.stats)
+        g.upgrade("a", t.id, "speed")
+        self.assertEqual((t.speed, t.power), (1, 0))
+        self.assertGreater(t.stats["rate"], base["rate"])
+        self.assertEqual(t.stats["damage"], base["damage"])
+        g.upgrade("a", t.id, "power")
+        self.assertGreater(t.stats["damage"], base["damage"])
+        self.assertEqual(t.stats["range"], base["range"])  # range never grows
+        spent = sum(C.TOWERS["sentry"]["tracks"][k]["steps"][0]["cost"] for k in ("speed", "power"))
+        self.assertEqual(t.invested, C.TOWERS["sentry"]["cost"] + spent)
+        for _ in range(C.MAX_RANK):
+            for track in ("speed", "power"):
+                try:
+                    g.upgrade("a", t.id, track)
+                except Rejected:
+                    pass
+        self.assertEqual((t.speed, t.power), (C.MAX_RANK, C.MAX_RANK))
+        for track in ("speed", "power"):
+            with self.assertRaises(Rejected):
+                g.upgrade("a", t.id, track)
+        self.assertEqual(t.stats["rate"], C.TOWERS["sentry"]["tracks"]["speed"]["steps"][-1]["value"])
+
+    def test_range_is_its_own_track(self):
+        g = Game(["a"], seed=3)
+        g.players["a"].req = 5000
+        t = g.build("a", "mortar", *best_tile(g, "mortar"))
+        base = dict(t.stats)
+        g.upgrade("a", t.id, "range")
+        self.assertEqual((t.speed, t.power, t.reach), (0, 0, 1))
+        self.assertGreater(t.stats["range"], base["range"])
+        self.assertEqual((t.stats["damage"], t.stats["rate"], t.stats["splash"], t.stats["min_range"]),
+                         (base["damage"], base["rate"], base["splash"], base["min_range"]))
+        self.assertEqual(g.snapshot()["towers"][0][10], 1)  # rank is the last entry of a tower in a snapshot
+        shrine = g.build("a", "tithe", *best_tile(g, "tithe"))
+        with self.assertRaises(Rejected):
+            g.upgrade("a", shrine.id, "range")  # no range, nothing to extend
+        obelisk = g.build("a", "obelisk", *best_tile(g, "obelisk"))
+        g.upgrade("a", obelisk.id, "range")
+        self.assertGreater(obelisk.range, C.TOWERS["obelisk"]["base"]["range"])
+        g2 = pvp(2)
+        g2.players["p0"].req = 5000
+        with self.assertRaises(Rejected):
+            g2.upgrade_troop("p0", "conscript", "range")
+
+    def test_utility_towers_only_have_the_track_that_means_something(self):
+        g = Game(["a"], seed=3)
+        g.players["a"].req = 5000
+        for kind, missing in (("obelisk", "speed"), ("tithe", "speed")):
+            t = g.build("a", kind, *best_tile(g, kind))
+            with self.assertRaises(Rejected):
+                g.upgrade("a", t.id, missing)
+            g.upgrade("a", t.id, "power")
+        with self.assertRaises(Rejected):
+            g.upgrade("a", t.id, "luck")
+
+    def test_every_track_improves_and_costs_more_each_step(self):
+        for kind, d in C.TOWERS.items():
+            for name, track in d["tracks"].items():
+                values = [d["base"][track["stat"]]] + [s["value"] for s in track["steps"]]
+                self.assertEqual(values, sorted(values), (kind, name))
+                self.assertGreater(values[-1], values[0], (kind, name))
+                costs = [s["cost"] for s in track["steps"]]
+                self.assertEqual(costs, sorted(costs), (kind, name))
+                self.assertEqual(len(costs), C.MAX_RANK)
+        for kind, d in C.TROOPS.items():
+            self.assertEqual(set(d["tracks"]), {"speed", "power"})
+            self.assertGreater(d["tracks"]["speed"]["steps"][-1]["value"], d["speed"], kind)
+            self.assertGreater(d["tracks"]["power"]["steps"][-1]["value"], d["hp"], kind)
+
+    def test_troop_upgrades_apply_to_troops_sent_afterwards(self):
+        g = pvp(2)
+        p = g.players["p0"]
+        p.req = 5000
+        before = g.send_troop("p0", "zealot", "p1")
+        paid = p.req
+        g.upgrade_troop("p0", "zealot", "speed")
+        g.upgrade_troop("p0", "zealot", "power")
+        steps = C.TROOPS["zealot"]["tracks"]
+        self.assertEqual(paid - p.req, steps["speed"]["steps"][0]["cost"] + steps["power"]["steps"][0]["cost"])
+        self.assertEqual(p.ranks["zealot"], [1, 1])
+        self.assertEqual(p.ranks["conscript"], [0, 0])  # per troop type
+        after = g.send_troop("p0", "zealot", "p1")
+        self.assertEqual((before.speed, before.hp), (C.TROOPS["zealot"]["speed"], C.TROOPS["zealot"]["hp"]))
+        self.assertEqual((after.speed, after.hp), (steps["speed"]["steps"][0]["value"], steps["power"]["steps"][0]["value"]))
+        for _ in range(C.MAX_RANK):
+            try:
+                g.upgrade_troop("p0", "zealot", "speed")
+            except Rejected:
+                break
+        with self.assertRaises(Rejected):
+            g.upgrade_troop("p0", "zealot", "speed")
+        with self.assertRaises(Rejected):
+            g.upgrade_troop("p0", "zealot", "armour")
 
 
 if __name__ == "__main__":

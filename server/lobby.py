@@ -217,6 +217,8 @@ class Lobby:
             mode = msg.get("mode", "campaign")
             if not isinstance(mode, str) or mode not in C.MODES:
                 raise Rejected("Unknown game mode.")
+            if mode == "pvp" and len(room.members) < C.PVP_MIN_PLAYERS:
+                raise Rejected(f"A PvP battle needs at least {C.PVP_MIN_PLAYERS} players.")
             room.start(difficulty, map_options, mode)
             return self._publish_rooms()
         game = room.game
@@ -225,7 +227,7 @@ class Lobby:
         if kind == "build":
             game.build(s.name, _str(msg, "kind"), _int(msg, "x"), _int(msg, "y"))
         elif kind == "upgrade":
-            game.upgrade(s.name, _int(msg, "id"))
+            game.upgrade(s.name, _int(msg, "id"), _str(msg, "track"))
         elif kind == "sell":
             game.sell(s.name, _int(msg, "id"))
         elif kind == "mode":
@@ -234,6 +236,10 @@ class Lobby:
             game.strike(s.name, _num(msg, "x"), _num(msg, "y"))
         elif kind == "call":
             game.call_wave(s.name)
+        elif kind == "send":
+            game.send_troop(s.name, _str(msg, "kind"), _str(msg, "to"))
+        elif kind == "upgrade_troop":
+            game.upgrade_troop(s.name, _str(msg, "kind"), _str(msg, "track"))
         elif kind == "gift":
             to, amount = _str(msg, "to"), _int(msg, "amount")
             game.gift(s.name, to, amount)
@@ -250,7 +256,8 @@ class Lobby:
             raise Rejected("Someone is already using that name.")
         s.name = name
         s.send({"t": "welcome", "name": name, "protocol": C.PROTOCOL, "content": {
-            "towers": C.TOWERS, "enemies": C.ENEMIES, "maxWaves": C.MAX_WAVES,
+            "towers": C.TOWERS, "troops": C.TROOPS, "enemies": C.ENEMIES, "maxWaves": C.MAX_WAVES,
+            "maxRank": C.MAX_RANK, "pvpHealth": C.PVP_CITADEL_HEALTH,
             "maxPlayers": C.MAX_PLAYERS, "sellRefund": C.SELL_REFUND,
             "relicBonus": C.RELIC_RANGE_BONUS, "strikeCooldown": C.STRIKE_COOLDOWN,
             "strikeRadius": C.STRIKE_RADIUS}})
