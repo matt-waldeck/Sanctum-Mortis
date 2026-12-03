@@ -228,6 +228,8 @@ class Lobby:
             game.build(s.name, _str(msg, "kind"), _int(msg, "x"), _int(msg, "y"))
         elif kind == "upgrade":
             game.upgrade(s.name, _int(msg, "id"), _str(msg, "track"))
+        elif kind == "repair":
+            game.repair(s.name, _int(msg, "id"))
         elif kind == "sell":
             game.sell(s.name, _int(msg, "id"))
         elif kind == "mode":

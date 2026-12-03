@@ -425,6 +425,77 @@ class PvpRuleTests(unittest.TestCase):
         self.assertTrue(g.players["p0"].online)
 
 
+class BreakdownTests(unittest.TestCase):
+    def setUp(self):
+        self.g = Game(["a", "b"], seed=3)
+        self.g.players["a"].req = 5000
+        self.t = self.g.build("a", "sentry", *best_tile(self.g, "sentry"))
+
+    def test_towers_can_break_as_a_wave_begins(self):
+        self.g.rng.random = lambda: 0.0  # the unluckiest roll
+        self.g.call_wave("a")
+        self.assertTrue(self.t.broken)
+        self.assertEqual(self.g.snapshot()["towers"][0][11], 1)
+        self.assertEqual([e[0] for e in self.g.drain_events() if e[0] == "broke"], ["broke"])
+
+    def test_the_chance_is_one_in_a_hundred(self):
+        broke = 0
+        for seed in range(40):
+            g = Game(["a"], seed=seed)
+            g.players["a"].req = 10 ** 6
+            for _ in range(25):
+                g.build("a", "sentry", *best_tile(g, "sentry"))
+            g.call_wave("a")
+            broke += sum(t.broken for t in g.towers.values())
+        self.assertTrue(3 <= broke <= 20, broke)  # 1000 rolls at 1%
+
+    def test_a_broken_tower_does_nothing(self):
+        self.t.broken = True
+        for kind in ("obelisk", "tithe"):
+            self.g.build("a", kind, *best_tile(self.g, kind)).broken = True
+        before = self.g.players["a"].req
+        self.g._collect_income(10)
+        self.assertEqual(self.g.players["a"].req, before)  # a broken shrine pays nothing
+        self.g.call_wave("a")
+        run(self.g, 40)
+        self.assertEqual(self.g.players["a"].kills, 0)
+        self.assertTrue(all(e.slow == 0 for e in self.g.enemies))
+        with self.assertRaises(Rejected):
+            self.g.upgrade("a", self.t.id, "power")
+
+    def test_repair_costs_a_fraction_and_beats_replacing(self):
+        d = C.TOWERS["sentry"]
+        self.assertEqual(d["repair"], round(d["cost"] * C.REPAIR_FRACTION))
+        for kind, spec in C.TOWERS.items():
+            replace_loss = spec["cost"] - int(spec["cost"] * C.SELL_REFUND)  # even a brand new tower loses this
+            self.assertLess(spec["repair"], replace_loss, kind)
+        self.t.broken = True
+        before = self.g.players["a"].req
+        self.g.repair("a", self.t.id)
+        self.assertFalse(self.t.broken)
+        self.assertEqual(self.g.players["a"].req, before - d["repair"])
+        with self.assertRaises(Rejected):
+            self.g.repair("a", self.t.id)  # not broken any more
+
+    def test_repair_keeps_upgrades_and_follows_ownership_rules(self):
+        self.g.upgrade("a", self.t.id, "power")
+        self.t.broken = True
+        self.g.players["b"].req = 500
+        self.g.players["a"].online = True
+        with self.assertRaises(Rejected):
+            self.g.repair("b", self.t.id)  # a is present, so b may not touch it
+        self.g.players["a"].online = False
+        self.g.repair("b", self.t.id)  # an absent owner's tower can be kept going by an ally
+        self.assertEqual(self.t.power, 1)
+        pv = pvp(2)
+        pv.players["p0"].req = pv.players["p1"].req = 500
+        pt = pv.build("p0", "sentry", *spot(pv, "p0"))
+        pt.broken = True
+        pv.players["p0"].online = False
+        with self.assertRaises(Rejected):
+            pv.repair("p1", pt.id)  # never a rival's
+
+
 class UpgradeTrackTests(unittest.TestCase):
     def test_tower_tracks_are_independent(self):
         g = Game(["a"], seed=3)

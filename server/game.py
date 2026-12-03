@@ -1,5 +1,6 @@
 """Authoritative game simulation. No networking and no wall clock in here."""
 import math
+import random
 
 from . import content as C
 from . import mapgen
@@ -34,6 +35,7 @@ class Tower:
         self.power = 0
         self.reach = 0  # the "range" track
         self.invested = C.TOWERS[kind]["cost"]
+        self.broken = False  # worn out: does nothing until repaired
         self.cooldown = 0.0
         self.mode = "first"
         self.angle = 0.0
@@ -82,6 +84,7 @@ class Game:
             raise ValueError(f"PvP needs {C.PVP_MIN_PLAYERS} to {C.MAX_PLAYERS} players.")
         self.difficulty = difficulty
         self.map = mapgen.generate(seed, map_options, players=len(names) if self.pvp else None)
+        self.rng = random.Random(self.map["seed"])  # breakdowns; same map seed, same luck
         self.players = {n: Player(n, i) for i, n in enumerate(names)}
         self.seats = list(self.players.values())  # by seat number
         self.towers = {}
@@ -180,6 +183,8 @@ class Game:
         """Raise one of a tower's tracks: "speed" (fire rate), "power" (damage) or "range"."""
         p, t = self._active(name), self._tower(tid)
         self._may_command(p, t)
+        if t.broken:
+            raise Rejected("Repair it first.")
         if track not in ("speed", "power", "range"):
             raise Rejected("Unknown improvement.")
         if track not in C.TOWERS[t.kind]["tracks"]:
@@ -192,6 +197,16 @@ class Game:
         setattr(t, attr, getattr(t, attr) + 1)
         t.invested += cost
         t.refresh()
+
+    def repair(self, name, tid):
+        """Pay to bring a broken tower back into action."""
+        p, t = self._active(name), self._tower(tid)
+        self._may_command(p, t)
+        if not t.broken:
+            raise Rejected("That emplacement is not broken.")
+        self._pay(p, C.TOWERS[t.kind]["repair"])
+        t.broken = False
+        self.events.append(["fixed", t.id])
 
     def sell(self, name, tid):
         p, t = self._player(name), self._tower(tid)
@@ -283,6 +298,7 @@ class Game:
         self.wave += 1
         self.phase = "wave"
         self.wave_time = 0.0
+        self._wear()
         if self.pvp:
             return self._start_pvp_wave()
         count_mult, hp_mult = C.player_scaling(self.online_count())
@@ -302,6 +318,13 @@ class Game:
                 t += gap / (1.0 if spec.get("boss") else count_mult)
                 n += 1
             t += 1.5
+
+    def _wear(self):
+        """Each tower has a small chance to break down as a wave begins."""
+        for t in self.towers.values():
+            if not t.broken and self.rng.random() < C.BREAKDOWN_CHANCE:
+                t.broken = True
+                self.events.append(["broke", t.id, t.x, t.y, t.owner])
 
     def _start_pvp_wave(self):
         """Every living citadel gets its own wave, alternating between the two gates."""
@@ -416,14 +439,14 @@ class Game:
         for t in self.towers.values():
             income = t.stats.get("income")
             owner = self.players.get(t.owner)
-            if income and owner and owner.online:
+            if income and owner and owner.online and not t.broken:
                 owner.req += income * dt
 
     def _update_slows(self):
         for e in self.enemies:
             e.slow = 0.0
         for t in self.towers.values():
-            if t.kind == "obelisk":
+            if t.kind == "obelisk" and not t.broken:
                 for e in self._area(t.x + 0.5, t.y + 0.5, t.range, t.owner):
                     slow = t.stats["slow"] * (0.4 if e.spec.get("boss") else 1.0)
                     e.slow = max(e.slow, slow)  # obelisks do not stack
@@ -497,7 +520,7 @@ class Game:
 
     def _fire_towers(self, dt):
         for t in self.towers.values():
-            if "rate" not in t.stats:  # obelisks and tithe shrines never fire
+            if t.broken or "rate" not in t.stats:  # broken towers, obelisks and tithe shrines never fire
                 continue
             t.cooldown = max(0.0, t.cooldown - dt)
             if t.cooldown > 0:
@@ -584,7 +607,7 @@ class Game:
             "enemies": [[e.id, e.kind, e.lane, round(e.d, 3), round(max(0.0, e.hp / e.max_hp), 3),
                          (1 if e.slow else 0) | (2 if e.burn_time > 0 else 0), e.owner_index]
                         for e in self.enemies],
-            "towers": [[t.id, t.kind, t.x, t.y, t.speed, t.power, t.owner, t.mode, round(t.angle, 2), t.invested, t.reach]
+            "towers": [[t.id, t.kind, t.x, t.y, t.speed, t.power, t.owner, t.mode, round(t.angle, 2), t.invested, t.reach, int(t.broken)]
                        for t in self.towers.values()],
             "players": [{"name": p.name, "req": int(p.req), "online": p.online,
                          "cd": round(p.strike_cd, 1), "kills": p.kills}

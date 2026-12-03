@@ -55,9 +55,9 @@ The owner did not specify these. They are open to change.
   on that lane; each living citadel gets its own solo-sized wave (0.8x count, 0.7x health, gentler growth) split
   across both gates; killer takes the bounty; no friendly fire; troops do not hold a wave open; an eliminated
   player's towers are removed; no gifts; no joining a running PvP battle (rejoining by name works); splash
-  radius and chain length never grow; towers have a third upgrade track, range (key `R`, owner's `reach` rank, last entry of a
-  tower in `state`); Obelisk has power and range, Tithe only power. Protocol 4.
-- Checked: 46 automated tests (map validity over 600 PvP maps, rules, upgrade tracks, a PvP network test); two-browser
+  radius and chain length never grow; towers break down at wave start (`BREAKDOWN_CHANCE` 1%, `Game._wear`, own `rng` seeded from the map seed; broken towers do nothing; `repair` costs `REPAIR_FRACTION` 15% of price, always less than the loss from replacing); tower details and upgrades live in a popup (`#tower-pop`, `renderTowerPop`), not the sidebar; towers have a third upgrade track, range (key `R`, owner's `reach` rank, last entry of a
+  tower in `state`, then `broken` 0/1); Obelisk has power and range, Tithe only power. Protocol 5.
+- Checked: 51 automated tests (map validity over 600 PvP maps, rules, upgrade tracks, a PvP network test); two-browser
   Playwright run (PvP start, tabs, building on own ground only, refusal elsewhere, upgrades by key, troops by click,
   no browser errors; script not kept); a co-op browser run (tabs hidden, no errors).
 - **Balance is bot-tuned only.** Co-op: the bot wins about 14 of 24 solo games on seeds 100-123 (16 of 24 before the upgrade split) and 6 of 6
@@ -69,7 +69,7 @@ The owner did not specify these. They are open to change.
 
 **Works, and was checked**
 
-- 46 automated tests pass (25 before PvP) (Python 3.12 in the assistant's sandbox; the owner's target is 3.13).
+- 51 automated tests pass (25 before PvP) (Python 3.12 in the assistant's sandbox; the owner's target is 3.13).
 - A one-off two-browser Playwright run covered login, room create and join,
   building, upgrading, targeting, chat, calling a wave, orbital strike, defeat
   screen, restart with a new map, and a 390 px wide layout. No browser errors.
@@ -295,6 +295,7 @@ message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py`
 | `chat` | `text` | Whitespace collapsed, cut at 200 characters. |
 | `start` | `difficulty`, `mode` (`campaign` or `endless`), `map` (object, e.g. `{"size": "large"}`), all optional | Host only. Also restarts after a finished battle. Missing fields take their defaults (veteran, campaign, medium); unknown values or keys are rejected with an `error`. |
 | `build` | `kind`, `x`, `y` (ints) | |
+| `repair` | `id` (int) | pays to fix a broken tower |
 | `upgrade` | `id` (int), `track` (`speed` or `power`) | |
 | `sell` | `id` (int) | |
 | `send` | `kind` (troop), `to` (rival's name) | PvP only: pays and sends one troop |

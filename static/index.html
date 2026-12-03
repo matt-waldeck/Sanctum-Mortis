@@ -82,9 +82,11 @@
         <dl>
           <dt>1 &ndash; 7</dt><dd>Choose a tower to build</dd>
           <dt>Click</dt><dd>Build it (Shift-click places several)</dd>
+          <dt>Click</dt><dd>Click a tower for its stats and upgrades</dd>
           <dt>S</dt><dd>Upgrade selected tower: speed (fire rate)</dd>
           <dt>P</dt><dd>Upgrade selected tower: power (damage)</dd>
           <dt>R</dt><dd>Upgrade selected tower: range</dd>
+          <dt>F</dt><dd>Repair selected tower, if it has broken down</dd>
           <dt>X</dt><dd>Dismantle selected tower</dd>
           <dt>T</dt><dd>Change selected tower&rsquo;s targeting</dd>
           <dt>Q</dt><dd>Orbital strike, then click the target</dd>
@@ -103,6 +105,7 @@
   <main>
     <div id="field">
       <canvas id="canvas" aria-label="Battlefield"></canvas>
+      <div id="tower-pop" hidden></div>
       <div id="end" class="panel" hidden>
         <h2 id="end-title"></h2>
         <p id="end-text"></p>
