@@ -76,9 +76,9 @@ All but the login screen were captured before the rename; none of them show the 
 |---|---|---|---|---|
 | `__init__.py` | yes | Marks the package and holds the version. | `__version__` | |
 | `__main__.py` | yes | Entry point. | `main()`: reads `HOST` and `PORT`, starts the server and housekeeping, logs the version, shuts down on SIGINT or SIGTERM. | `__init__`, `lobby`, `web` |
-| `content.py` | yes | All balance data. Edit here to tune. | Constants (players, lives, money, timers, strike, difficulties); `TOWERS`, `ENEMIES`, `WAVES`; `wave_hp_multiplier()`, `player_scaling()`. | none |
-| `mapgen.py` | yes | Random battlefields from a seed. | `generate(seed=None, options=None)`, `clean_options`, `SIZES`, `OPTIONS`, `new_seed()`, tile characters, `BIOMES`, lattice walk (`_walk`, `_lanes`, `_branch`). | none |
-| `game.py` | yes | Authoritative simulation. No I/O, no clock. | `Game` (actions: `build`, `upgrade`, `sell`, `set_mode`, `gift`, `strike`, `call_wave`, `add_player`; `tick(dt)`; `snapshot()`; `drain_events()`), `Player`, `Tower`, `Enemy`, `Rejected`. | `content`, `mapgen` |
+| `content.py` | yes | All balance data. Edit here to tune. | Constants (players, lives, money, timers, strike, difficulties); `TOWERS` (base stats plus speed and power tracks), `TROOPS`, `ENEMIES`, `WAVES`, `PVP_*`; `tower_stats()`, `troop_stats()`, `upgrade_cost()`, `wave_hp_multiplier()`, `pvp_wave_hp_multiplier()`, `player_scaling()`. | none |
+| `mapgen.py` | yes | Random battlefields from a seed. | `generate(seed=None, options=None, players=None)` (players makes a PvP map: `_try_network`, `_finish_pvp`, `_claims`, `PVP_SPEC`), `clean_options`, `SIZES`, `OPTIONS`, `new_seed()`, tile characters, `BIOMES`, lattice walk (`_walk`, `_lanes`, `_branch`). | none |
+| `game.py` | yes | Authoritative simulation. No I/O, no clock. | `Game` (actions: `build`, `upgrade` (speed or power track), `sell`, `set_mode`, `gift`, `strike`, `call_wave`, `send_troop`, `upgrade_troop`, `add_player`; `tick(dt)`; `snapshot()`; `drain_events()`), `Player`, `Tower`, `Enemy`, `Rejected`. | `content`, `mapgen` |
 | `lobby.py` | yes | Names, rooms, protocol, real-time loop. | `Lobby` (`connect`, `disconnect`, `receive`, `_dispatch`, `_hello`, `housekeeping`), `Room` (`start`, `_run`, `broadcast`), `Session` (rate limit), `clean_name()`. | `content`, `game` |
 | `web.py` | yes | HTTP and WebSocket on asyncio. | `Server.handle`, `WebSocket` (framing, ping, limits), `FILES` whitelist, `accept_key()`, `encode_frame()`. | `__init__` (given a `Lobby`) |
 
@@ -88,7 +88,7 @@ All but the login screen were captured before the rename; none of them show the 
 |---|---|---|---|
 | `index.html` | yes | Page structure. | Sections `login`, `lobby`, `room`, `game`; HUD, canvas, sidebar, end panel, toast, reconnect overlay; difficulty options; key help. Element ids are referenced by `app.js`. |
 | `style.css` | yes | Appearance and layout. | Theme variables in `:root`; layout; narrow-screen rules below 800 px. |
-| `app.js` | yes | Everything the client does. | Networking (`connect`, `retry`, `send`, `handle`); screens (`show`, `renderRooms`, `renderRoom`, `addChat`); HUD (`updateHud`, `renderSelected`, `renderAllies`, `renderEnd`); input (armoury, keys, pointer); art (`paintTerrain`, `drawCitadel`, `drawTower`, `drawEnemy`); effects (`addEffect`); render loop (`frame`). |
+| `app.js` | yes | Everything the client does. | Networking (`connect`, `retry`, `send`, `handle`); screens (`show`, `renderRooms`, `renderRoom`, `addChat`); HUD (`updateHud`, `renderSelected`, `renderAllies`, `renderEnd`); input (armoury, tabs, keys, pointer); art (`paintTerrain`, `drawCitadel`, `drawLiveCitadel`, `drawTower`, `drawTroop`, `drawEnemy`); effects (`addEffect`); render loop (`frame`). |
 
 ## `tests/` (standard library `unittest`)
 

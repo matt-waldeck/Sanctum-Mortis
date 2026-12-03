@@ -20,10 +20,14 @@ Settings: `PORT` (default 8080), `HOST` (default 0.0.0.0).
 
 1. Enter a name.
 2. Open a war room, or join one (up to 6 players).
-3. The host picks a difficulty, a battlefield size (small, medium or large) and a mode, then begins. Each battle gets a new random map.
+3. The host picks a difficulty, a battlefield size (small, medium or large) and a mode (Campaign, Endless or PvP), then begins. Each battle gets a new random map.
 4. Campaign: hold the citadel through 20 waves. Endless: hold it for as long as you can.
    Waves keep coming with a boss every fifth, and the end screen shows how many you cleared.
    Lives are shared; requisition (money) is your own.
+5. PvP (2 to 6 players): every player has their own citadel, joined to the others by one road
+   network. Defend yours with towers on your own tinted ground, and send troops at rivals. The
+   two gates keep sending enemies at everyone, so there is always something to kill for money.
+   The last citadel standing wins.
 
 | Emplacement     | Role                                      |
 |-----------------|-------------------------------------------|
@@ -42,7 +46,24 @@ Settings: `PORT` (default 8080), `HOST` (default 0.0.0.0).
 - If you drop out, rejoin the same room with the same name to get your seat back.
   A battle with nobody in it pauses, and is removed after about 2 minutes.
 
-Keys: `1`-`7` build, `U` upgrade, `X` dismantle, `T` targeting order, `Q` orbital
+Every tower has a speed upgrade (fire rate), a power upgrade (damage) and a range upgrade, three ranks each.
+Click `?` at the top right of the battle screen for all the keyboard shortcuts.
+
+PvP troops (cost, then what they trade): `~` opens the Troops tab, `1`-`5` picks one, and each click on a
+rival's citadel sends one. A troop that lands takes citadel health and pays you a bonus.
+
+| Troop           | Speed     | Health | Citadel damage |
+|-----------------|-----------|--------|----------------|
+| Penal Conscript | medium    | low    | 1              |
+| Dust Outrider   | fastest   | low    | 1              |
+| Ash Zealot      | fast      | medium | 3              |
+| Iron Legionary  | slow      | high   | 8              |
+| Bastion Walker  | slowest   | huge   | 22             |
+
+Troops have the same two upgrades (march speed and health), per troop type, and they apply to
+troops sent afterwards.
+
+Keys: `1`-`7` build, `S` speed, `P` power and `R` range upgrade, `~` towers/troops tab (PvP), `X` dismantle, `T` targeting order, `Q` orbital
 strike, `Space` call wave, `Esc` or right-click cancel, `Shift`-click place several.
 
 ## Developing

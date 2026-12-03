@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.2.0
+
+- **PvP mode.** The host can choose PvP (2 to 6 players, last citadel standing). Every player has a
+  citadel of their own (100 health), all joined by one random road network. Two gates act as
+  wave generators and keep sending ordinary enemies at every living citadel, so there is always
+  fodder to kill for requisition. Kills pay only the player whose tower or strike made them.
+  Players build only on their own tinted territory (equal ground for everyone). A fallen citadel
+  takes its towers with it; the last standing wins. No gifts, no joining a running battle.
+- **Troops.** In PvP a Towers / Troops tab appears above the armoury (`~` switches). Pick a troop
+  with `1`-`5`, then click a rival's citadel: each click sends one troop down the road.
+  Faster troops hit softer: Penal Conscript, Dust Outrider, Ash Zealot, Iron Legionary, Bastion
+  Walker. A troop that lands takes citadel health and pays its sender a requisition bonus; a
+  defender who kills one earns a bounty. Your towers never shoot your own troops.
+- **Upgrade tracks.** Every tower upgrade is now a separate track, three ranks each: speed (fire
+  rate), power (damage) and range (towers with a range). Troops have speed (march speed) and power
+  (health). Keys `S`, `P` and `R` replace `U`. Obelisks (slow, range) and Tithe Shrines (income only)
+  have fewer tracks; splash radius and chain length no longer grow. Troop upgrades are per troop type
+  and apply to troops sent afterwards. Co-op was re-checked against the bots (solo 14 of 24 wins
+  against 16 before, four players 6 of 6); the top end is higher, so there is more to spend money on.
+- **UI.** The map info dropdown now also shows the difficulty and the host, and a `?` beside it opens a
+  list of every keyboard shortcut (PvP ones only in PvP). The Leave button and chat sit at the
+  bottom of the side panel, and the chat window is taller.
+- **Protocol 4.** Tower entries in `state` are `[id, kind, x, y, speed, power, owner, mode, angle, invested, range rank]`;
+  enemy entries gain a sender seat (-1 for wave enemies); `upgrade` takes a `track`; new `send` and
+  `upgrade_troop`; new `hit` and `fall` events.
+
 ## 1.1.0
 
 - **Battlefield size.** The host chooses a small (21 x 15), medium (27 x 18) or large

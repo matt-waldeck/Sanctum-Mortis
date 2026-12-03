@@ -108,6 +108,37 @@ class NetTests(unittest.IsolatedAsyncioTestCase):
         js = (Path(__file__).resolve().parent.parent / "static" / "app.js").read_text()
         self.assertIn(f"const PROTOCOL = {C.PROTOCOL};", js)
 
+    async def test_pvp_battle_needs_two_players_gives_each_a_citadel_and_takes_troops(self):
+        ann, bob = await self.client("Ann"), await self.client("Bob")
+        ann.send(t="create")
+        room = (await ann.expect("room"))["id"]
+        ann.send(t="start", mode="pvp")
+        self.assertIn("at least 2", (await ann.expect("error"))["msg"])
+        bob.send(t="join", room=room)
+        await bob.expect("room")
+        ann.send(t="start", mode="pvp", map={"size": "small"})
+        m = (await ann.expect("start"))["map"]
+        self.assertEqual(await bob.expect("start"), {"t": "start", "map": m})
+        self.assertEqual((len(m["citadels"]), len(m["gates"]), m["players"]), (2, 2, 2))
+        state = await bob.expect("state")
+        self.assertEqual((state["mode"], [p["hp"] for p in state["players"]]), ("pvp", [C.PVP_CITADEL_HEALTH] * 2))
+
+        ann.send(t="send", kind="conscript", to="Bob")
+        state = await bob.expect("state", lambda s: s["enemies"])
+        self.assertEqual(state["enemies"][0][6], 0)  # sent from seat 0
+        ann.send(t="send", kind="conscript", to="Ann")  # not at yourself
+        self.assertIn("rival", (await ann.expect("error"))["msg"])
+        ann.send(t="upgrade_troop", kind="conscript", track="speed")
+        state = await ann.expect("state", lambda s: s["players"][0]["ranks"][0] == [1, 0])
+        ann.send(t="gift", to="Bob", amount=50)
+        self.assertIn("charity", (await ann.expect("error"))["msg"])
+
+        ann.close()  # a stranger cannot take a seat in a running PvP battle, but Ann can come back
+        await bob.expect("state", lambda s: not s["players"][0]["online"])
+        carl = await self.client("Carl")
+        carl.send(t="join", room=room)
+        self.assertIn("no free seat", (await carl.expect("error"))["msg"])
+
     async def test_names_are_validated_and_unique(self):
         await self.client("Ann")
         other = await self.client()
@@ -131,7 +162,7 @@ class NetTests(unittest.IsolatedAsyncioTestCase):
         x, y = next((x, y) for y, row in enumerate(tiles) for x, c in enumerate(row) if c == ".")
         bob.send(t="build", kind="sentry", x=x, y=y)
         state = await ann.expect("state", lambda m: m["towers"])
-        self.assertEqual(state["towers"][0][5], "Bob")
+        self.assertEqual(state["towers"][0][6], "Bob")
 
         ann.send(t="call")
         await bob.expect("state", lambda m: m["enemies"])

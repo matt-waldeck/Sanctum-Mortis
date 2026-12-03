@@ -52,6 +52,7 @@
       <select id="mode" class="host-only">
         <option value="campaign" selected>Campaign (20 waves)</option>
         <option value="endless">Endless</option>
+        <option value="pvp">PvP (last citadel standing, 2 to 6)</option>
       </select>
       <button id="start" class="primary host-only">Begin the battle</button>
       <span id="room-wait" class="muted">Waiting for the host to begin.</span>
@@ -68,11 +69,34 @@
     <div class="stat"><span>Requisition</span><b id="req"></b></div>
     <div id="world-box">
       <button id="world" aria-haspopup="true" aria-expanded="false" aria-controls="world-info" title="About this world"></button>
+      <button id="help" aria-haspopup="true" aria-expanded="false" aria-controls="keys-info" title="Keyboard shortcuts">?</button>
       <dl id="world-info" hidden>
         <dt>World type</dt><dd id="world-type"></dd>
         <dt>Size</dt><dd id="world-size"></dd>
+        <dt>Difficulty</dt><dd id="world-diff"></dd>
+        <dt>Host</dt><dd id="world-host"></dd>
         <dt>Seed</dt><dd id="world-seed"></dd>
       </dl>
+      <div id="keys-info" hidden>
+        <h4>Keyboard shortcuts</h4>
+        <dl>
+          <dt>1 &ndash; 7</dt><dd>Choose a tower to build</dd>
+          <dt>Click</dt><dd>Build it (Shift-click places several)</dd>
+          <dt>S</dt><dd>Upgrade selected tower: speed (fire rate)</dd>
+          <dt>P</dt><dd>Upgrade selected tower: power (damage)</dd>
+          <dt>R</dt><dd>Upgrade selected tower: range</dd>
+          <dt>X</dt><dd>Dismantle selected tower</dd>
+          <dt>T</dt><dd>Change selected tower&rsquo;s targeting</dd>
+          <dt>Q</dt><dd>Orbital strike, then click the target</dd>
+          <dt>Space</dt><dd>Call the next wave early</dd>
+          <dt>Esc</dt><dd>Cancel (right-click does too)</dd>
+          <dt>Enter</dt><dd>Chat</dd>
+          <dt class="pvp-only">~</dt><dd class="pvp-only">Switch between Towers and Troops</dd>
+          <dt class="pvp-only">1 &ndash; 5</dt><dd class="pvp-only">On the Troops tab: choose a troop</dd>
+          <dt class="pvp-only">Click</dt><dd class="pvp-only">Click a rival&rsquo;s citadel to send one troop</dd>
+          <dt class="pvp-only">S / P</dt><dd class="pvp-only">With a troop chosen: upgrade march speed / health</dd>
+        </dl>
+      </div>
     </div>
     <button id="call" title="Space"></button>
   </header>
@@ -91,6 +115,10 @@
       </div>
     </div>
     <aside>
+      <div id="tabs" hidden>
+        <button id="tab-towers" class="on" title="Defences (~)">Towers</button>
+        <button id="tab-troops" title="Send troops at rivals (~)">Troops (~)</button>
+      </div>
       <div id="armoury"></div>
       <button id="strike"></button>
       <div id="selected" class="box"></div>
@@ -101,7 +129,6 @@
           <form id="chat-form"><input id="chat-input" maxlength="200" placeholder="Vox message (Enter)" autocomplete="off"></form>
         </div>
       </div>
-      <p class="muted small">Keys: 1-7 build, U upgrade, X dismantle, T targeting, Q orbital strike, Space call wave, Esc cancel. Shift-click places several.</p>
       <button class="leave">Leave battle</button>
     </aside>
   </main>

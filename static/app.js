@@ -9,12 +9,13 @@ const BIOMES = {
   rust:   { ground: "#47281c", speck: "#5e3826", path: "#8a6440", edge: "#2b160f", rock: "#8e5a3c", label: "Rust desert" },
   blight: { ground: "#2b3524", speck: "#3d4a2f", path: "#5f5a3c", edge: "#171e13", rock: "#6c7a4a", label: "Blight marsh" },
 };
-const PROTOCOL = 2; // must match content.PROTOCOL on the server
+const PROTOCOL = 4; // must match content.PROTOCOL on the server
 const SIZE_LABELS = { small: "Small", medium: "Medium", large: "Large" };
 const MODES = { first: "Nearest the citadel", last: "Furthest back", strong: "Toughest" };
 
 let ws, content, myName = "", room = null, wasIdentified = false, rejoin = null, retries = 0;
 let map = null, terrain = null, snap = null, prev = null, snapAt = 0, snapGap = 100;
+let tab = "towers", troopKind = null;
 let buildKind = null, striking = false, selectedId = null, hover = null, effects = [], flash = 0, shiftDown = false;
 const sigs = {};
 
@@ -101,6 +102,7 @@ function renderRoom() {
   for (const e of document.querySelectorAll("#room .host-only")) e.hidden = !host;
   $("room-wait").hidden = host;
   $("again").hidden = !host; $("end-wait").hidden = host;
+  refreshWorldInfo();
   if (room.status === "waiting" || (room.status === "over" && !map)) show("room");
 }
 function addChat(from, text) {
@@ -110,28 +112,42 @@ function addChat(from, text) {
   log.scrollTop = log.scrollHeight;
 }
 
-// ---------------------------------------------------------------- world info popover
-function worldInfo(open) {
-  $("world-info").hidden = !open;
-  $("world").setAttribute("aria-expanded", String(open));
+// ---------------------------------------------------------------- world info and shortcut popovers
+const POPOVERS = { world: ["world", "world-info"], help: ["help", "keys-info"] };
+function popover(which) { // "world", "help", or null to close both
+  for (const [name, [button, panel]] of Object.entries(POPOVERS)) {
+    $(panel).hidden = name !== which;
+    $(button).setAttribute("aria-expanded", String(name === which));
+  }
 }
-$("world").onclick = () => worldInfo($("world-info").hidden);
+$("world").onclick = () => popover($("world-info").hidden ? "world" : null);
+$("help").onclick = () => popover($("keys-info").hidden ? "help" : null);
 document.addEventListener("pointerdown", e => {
-  if (!$("world-info").hidden && !$("world-box").contains(e.target)) worldInfo(false);
+  if (!$("world-box").contains(e.target)) popover(null);
 }, true);
-document.addEventListener("keydown", e => { if (e.key === "Escape") worldInfo(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") popover(null); });
+// The parts of the world info that can change during a battle: the host may leave, and so on.
+function refreshWorldInfo() {
+  const label = snap && [...$("difficulty").options].find(o => o.value === snap.difficulty);
+  $("world-diff").textContent = label ? label.text : (snap ? snap.difficulty : "");
+  $("world-host").textContent = room ? room.host : "";
+}
 
 // ---------------------------------------------------------------- battle state
 function startBattle(m) {
   map = m; snap = prev = null; effects = []; flash = 0;
-  buildKind = null; striking = false; selectedId = null;
+  buildKind = null; striking = false; selectedId = null; troopKind = null; tab = "towers";
   for (const k in sigs) delete sigs[k];
+  $("tabs").hidden = !m.citadels;
+  buildArmoury();
   $("end").hidden = true;
   $("world").textContent = m.name;
   $("world-type").textContent = BIOMES[m.biome].label;
   $("world-size").textContent = `${SIZE_LABELS[m.options.size]} (${m.w} \u00d7 ${m.h})`;
   $("world-seed").textContent = m.seed;
-  worldInfo(false);
+  popover(null);
+  for (const e of document.querySelectorAll(".pvp-only")) e.hidden = !m.citadels;
+  refreshWorldInfo();
   show("game");
   addChat(null, `Deploying to ${m.name}.`);
 }
@@ -144,6 +160,25 @@ function onState(s) {
   updateHud();
 }
 const me = () => snap && snap.players.find(p => p.name === myName);
+const meIndex = () => snap ? snap.players.findIndex(p => p.name === myName) : -1;
+const isPvp = () => !!(map && map.citadels);
+const rankedStat = (track, base, rank) => rank ? track.steps[rank - 1].value : base;
+// A tower's stats at the given upgrade ranks (mirrors content.tower_stats on the server).
+function towerStats(kind, speed = 0, power = 0, reach = 0) {
+  const d = content.towers[kind], s = { ...d.base };
+  for (const [key, rank] of [["speed", speed], ["power", power], ["range", reach]])
+    if (d.tracks[key] && rank) s[d.tracks[key].stat] = d.tracks[key].steps[rank - 1].value;
+  return s;
+}
+// A troop type's stats at the given ranks.
+function troopStats(kind, speed = 0, power = 0) {
+  const d = content.troops[kind];
+  return { ...d, speed: rankedStat(d.tracks.speed, d.speed, speed), hp: rankedStat(d.tracks.power, d.hp, power) };
+}
+const troopRanks = kind => {
+  const p = me(), i = Object.keys(content.troops).indexOf(kind);
+  return (p && p.ranks && p.ranks[i]) || [0, 0];
+};
 const towerById = id => snap && snap.towers.find(t => t[0] === id);
 const colourOf = name => PLAYER_COLOURS[Math.max(0, snap.players.findIndex(p => p.name === name)) % PLAYER_COLOURS.length];
 
@@ -154,16 +189,17 @@ function changed(key, value) {
 }
 function updateHud() {
   const p = me(); if (!p) return;
-  $("lives").textContent = snap.lives;
-  $("wave").textContent = snap.mode === "endless" ? snap.wave : `${snap.wave}/${content.maxWaves}`;
-  const income = snap.towers.reduce((sum, t) => t[5] === myName ? sum + (content.towers[t[1]].levels[t[4] - 1].income || 0) : sum, 0);
+  refreshWorldInfo();
+  $("lives").textContent = isPvp() ? (p.alive ? `${p.hp}/${content.pvpHealth}` : "Fallen") : snap.lives;
+  $("wave").textContent = snap.mode === "campaign" ? `${snap.wave}/${content.maxWaves}` : snap.wave;
+  const income = snap.towers.reduce((sum, t) => t[6] === myName ? sum + (towerStats(t[1], t[4], t[5], t[10]).income || 0) : sum, 0);
   $("req").textContent = income ? `${p.req} (+${+income.toFixed(2)}/s)` : p.req;
   const call = $("call");
   const building = snap.phase === "build";
   call.disabled = !building;
   call.textContent = building ? `Call wave ${snap.wave + 1} now (${Math.ceil(snap.countdown)}s)` :
     snap.phase === "wave" ? "Enemy attacking" : "Battle over";
-  [...$("armoury").children].forEach(b => b.classList.toggle("poor", p.req < content.towers[b.dataset.kind].levels[0].cost));
+  [...$("armoury").children].forEach(b => b.classList.toggle("poor", p.req < (tab === "troops" ? content.troops : content.towers)[b.dataset.kind].cost));
   const strike = $("strike");
   strike.disabled = p.cd > 0;
   strike.textContent = p.cd > 0 ? `Orbital strike recharging (${Math.ceil(p.cd)}s)` : striking ? "Choose a target" : "Orbital strike (Q)";
@@ -172,42 +208,72 @@ function updateHud() {
   renderAllies();
   renderEnd();
 }
+const fmt = (v, stat) => stat === "slow" ? `${Math.round(v * 100)}%` : `${+(+v).toFixed(2)}`;
+// One upgrade button for a track (a tower's or a troop type's), or null if there is no such track.
+function trackRow(d, track, rank, base, p, hint, run) {
+  const t = d.tracks[track];
+  if (!t) return null;
+  const next = t.steps[rank], now = fmt(rankedStat(t, base, rank), t.stat);
+  if (!next) return el("button", { textContent: `${t.label} ${now}: fully upgraded`, disabled: true });
+  return el("button", { textContent: `${t.label} ${now} \u2192 ${fmt(next.value, t.stat)}  (${next.cost})  [${hint}]`,
+    disabled: p.req < next.cost, onclick: run });
+}
+const affordable = (d, ranks, p) => ["speed", "power", "range"].map((k, i) => !!(d.tracks[k] && d.tracks[k].steps[ranks[i]] && p.req >= d.tracks[k].steps[ranks[i]].cost));
+
+function renderTroopBox(box, p) {
+  const kind = troopKind, d = content.troops[kind], ranks = troopRanks(kind);
+  if (!changed("sel", ["troop", kind, ranks, affordable(d, ranks, p)])) return;
+  const s = troopStats(kind, ...ranks);
+  box.replaceChildren(
+    el("h3", { textContent: d.name }), el("p", { textContent: d.desc }),
+    el("p", { className: "muted", textContent: `Health ${s.hp}, speed ${+s.speed.toFixed(2)}, armour ${s.armor}. Takes ${s.damage} from a citadel when it lands.` }),
+    el("p", { className: "muted", textContent: `Costs ${d.cost}. Pays you ${d.arrive} if it lands; a defender who kills it earns ${d.bounty}.` }),
+    el("div", { className: "stack" },
+      trackRow(d, "speed", ranks[0], d.speed, p, "S", () => upgradeTrack("speed")),
+      trackRow(d, "power", ranks[1], d.hp, p, "P", () => upgradeTrack("power"))),
+    el("p", { className: "muted small", textContent: "Upgrades apply to troops you send from now on. Click a rival's citadel to send one." }));
+}
 function renderSelected() {
   const box = $("selected"), p = me();
   const t = selectedId !== null && towerById(selectedId);
   if (!t) {
     if (selectedId !== null) selectedId = null;
+    if (troopKind && tab === "troops") return renderTroopBox(box, p);
     const kind = buildKind;
     if (changed("sel", ["build", kind])) {
       box.replaceChildren();
       if (kind) {
         const d = content.towers[kind];
         box.append(el("h3", { textContent: d.name }), el("p", { textContent: d.desc }),
-          el("p", { className: "muted", textContent: statLine(d.levels[0]) }));
+          el("p", { className: "muted", textContent: statLine(d.base) }));
       }
     }
     return;
   }
-  const [id, kind, x, y, level, owner, mode, , invested] = t;
-  const d = content.towers[kind], next = d.levels[level];
+  const [id, kind, x, y, speed, power, owner, mode, , invested, reach = 0] = t;
+  const d = content.towers[kind];
   const ownerOnline = snap.players.some(q => q.name === owner && q.online);
-  const command = owner === myName || !ownerOnline;
-  if (!changed("sel", [id, level, mode, owner, command, next && p.req >= next.cost])) return;
+  const command = owner === myName || (!isPvp() && !ownerOnline);
+  if (!changed("sel", [id, speed, power, mode, owner, command, reach, affordable(d, [speed, power, reach], p)])) return;
   const relic = map.tiles[y][x] === "*";
-  box.replaceChildren(
-    el("h3", { textContent: `${d.name}, rank ${level}` }),
-    el("p", { className: "muted", textContent: `Held by ${owner}${relic ? ". Hallowed ground: +25% range" : ""}` }),
-    el("p", { textContent: statLine(d.levels[level - 1]) }));
+  const s = towerStats(kind, speed, power, reach);
+  const stack = el("div", { className: "stack" });
+  if (command) {
+    stack.append(...[trackRow(d, "speed", speed, d.base[d.tracks.speed && d.tracks.speed.stat], p, "S", () => upgradeTrack("speed")),
+      trackRow(d, "power", power, d.base[d.tracks.power && d.tracks.power.stat], p, "P", () => upgradeTrack("power")),
+      trackRow(d, "range", reach, d.base.range, p, "R", () => upgradeTrack("range"))].filter(Boolean));
+  }
   const row = el("div", { className: "row" });
-  if (command && next) row.append(el("button", { textContent: `Upgrade ${next.cost} (U)`, disabled: p.req < next.cost, onclick: upgrade }));
-  if (command && content.towers[kind].levels[0].rate) row.append(el("button", { textContent: `Target: ${MODES[mode]} (T)`, onclick: cycleMode }));
+  if (command && d.base.rate) row.append(el("button", { textContent: `Target: ${MODES[mode]} (T)`, onclick: cycleMode }));
   if (owner === myName) row.append(el("button", { textContent: `Dismantle +${Math.floor(invested * content.sellRefund)} (X)`, onclick: sell }));
-  if (command && next) box.append(el("p", { className: "muted small", textContent: "Next rank: " + statLine(next) }));
-  box.append(row);
+  box.replaceChildren(
+    el("h3", { textContent: d.name }),
+    el("p", { className: "muted", textContent: `Held by ${owner}${relic ? ". Hallowed ground: +25% range" : ""}` }),
+    el("p", { textContent: statLine(s) }), stack, row);
 }
 function statLine(s) {
   const out = [];
-  if (s.damage) out.push(`Damage ${s.damage}`, `${s.rate}/s`);
+  if (s.damage) out.push(`Damage ${s.damage}`, `${+s.rate.toFixed(2)}/s`);
   if (s.slow) out.push(`Slow ${Math.round(s.slow * 100)}%`);
   if (s.income) out.push(`Income +${s.income}/s`);
   if (s.range) out.push(`Range ${s.range}`);
@@ -215,11 +281,18 @@ function statLine(s) {
   return out.join(", ");
 }
 function renderAllies() {
-  const p = me();
-  const view = snap.players.map(q => [q.name, q.req, q.online, q.kills]);
+  const p = me(), pvp = isPvp();
+  const view = snap.players.map(q => [q.name, q.req, q.online, q.kills, q.hp, q.alive, q.landed]);
   if (!changed("allies", [view, p.req >= 50])) return;
   $("allies").replaceChildren(...snap.players.map(q => {
     const mark = el("i"); mark.style.background = colourOf(q.name);
+    if (pvp) {
+      const bar = el("div", { className: "bar" }, el("div"));
+      bar.firstChild.style.width = `${Math.max(0, q.hp) / content.pvpHealth * 100}%`;
+      const detail = q.alive ? `${q.hp} hp, ${q.kills} kills, ${q.landed} landed` : "fallen";
+      return el("div", { className: "ally pv" + (q.online && q.alive ? "" : " off") }, mark,
+        el("span", { textContent: q.name + (q.online ? "" : " (away)") }), el("small", { textContent: detail }), bar);
+    }
     const row = el("div", { className: "ally" + (q.online ? "" : " off") }, mark,
       el("span", { textContent: q.name + (q.online ? "" : " (away)") }),
       el("small", { textContent: `${q.req} req, ${q.kills} kills` }));
@@ -235,7 +308,8 @@ const waves = n => `${n} wave${n === 1 ? "" : "s"}`;
 function renderEnd() {
   const over = snap.phase === "won" || snap.phase === "lost";
   $("end").hidden = !over;
-  if (!over || !changed("end", snap.phase)) return;
+  if (!over || !changed("end", [snap.phase, snap.winner])) return;
+  if (isPvp()) return renderPvpEnd();
   const won = snap.phase === "won";
   $("end-title").textContent = won ? "The citadel stands" : "The citadel has fallen";
   let text = won ? `All ${content.maxWaves} waves broken on ${map.name}.` : `Overrun at wave ${snap.wave} on ${map.name}.`;
@@ -252,42 +326,73 @@ function renderEnd() {
       el("tr", {}, el("td", { textContent: q.name }), el("td", { textContent: q.kills }))));
 }
 
+function renderPvpEnd() {
+  const mine = snap.winner === myName;
+  $("end-title").textContent = mine ? "The last citadel stands" : `${snap.winner} holds the field`;
+  $("end-text").textContent = mine ? `Every rival has fallen on ${map.name}. The Sanctum is yours.` : `Your citadel is ash. ${snap.winner} stands alone on ${map.name}.`;
+  const order = [...snap.players].sort((a, b) => (b.name === snap.winner) - (a.name === snap.winner) || b.hp - a.hp || b.dealt - a.dealt);
+  $("end-table").replaceChildren(
+    el("tr", {}, ...["Commander", "Citadel", "Troops landed", "Damage dealt", "Kills"].map(h => el("th", { textContent: h }))),
+    ...order.map(q => el("tr", {}, el("td", { textContent: q.name }), el("td", { textContent: q.alive ? `${q.hp}` : "fallen" }),
+      el("td", { textContent: `${q.landed}/${q.sent}` }), el("td", { textContent: q.dealt }), el("td", { textContent: q.kills }))));
+}
+
 // ---------------------------------------------------------------- commands
 function buildArmoury() {
-  $("armoury").replaceChildren(...Object.entries(content.towers).map(([kind, d], i) => {
+  const troops = tab === "troops", items = Object.entries(troops ? content.troops : content.towers);
+  $("tab-towers").classList.toggle("on", !troops); $("tab-troops").classList.toggle("on", troops);
+  $("armoury").replaceChildren(...items.map(([kind, d], i) => {
     const icon = el("canvas", { width: 68, height: 68 });
     const g = icon.getContext("2d");
     g.scale(68, 68);
-    drawTower(g, kind, 0.5, 0.5, 1, -Math.PI / 2, PLAYER_COLOURS[0], 0);
-    const b = el("button", { title: d.desc, onclick: () => pick(kind) }, icon,
-      el("span", {}, `${i + 1}. ${d.name}`, el("em", { textContent: d.levels[0].cost })));
+    if (troops) drawTroop(g, kind, 0.5, 0.5, -Math.PI / 2, 0, 1, PLAYER_COLOURS[Math.max(0, meIndex())]);
+    else drawTower(g, kind, 0.5, 0.5, [0, 0, 0], -Math.PI / 2, PLAYER_COLOURS[0], 0);
+    const b = el("button", { title: d.desc, onclick: () => (troops ? pickTroop : pick)(kind) }, icon,
+      el("span", {}, `${i + 1}. ${d.name}`, el("em", { textContent: d.cost })));
     b.dataset.kind = kind;
     return b;
   }));
+  refreshSelection();
+}
+function setTab(name) {
+  if (name === tab || !isPvp()) return;
+  tab = name; buildKind = null; troopKind = null; striking = false; selectedId = null;
+  buildArmoury();
 }
 function pick(kind) {
   buildKind = buildKind === kind ? null : kind;
-  striking = false; selectedId = null;
+  striking = false; selectedId = null; troopKind = null;
+  refreshSelection();
+}
+function pickTroop(kind) {
+  troopKind = troopKind === kind ? null : kind;
+  striking = false; selectedId = null; buildKind = null;
   refreshSelection();
 }
 function refreshSelection() {
-  for (const b of $("armoury").children) b.classList.toggle("on", b.dataset.kind === buildKind);
+  const armed = tab === "troops" ? troopKind : buildKind;
+  for (const b of $("armoury").children) b.classList.toggle("on", b.dataset.kind === armed);
   if (snap) updateHud();
 }
-function upgrade() { if (selectedId !== null) send({ t: "upgrade", id: selectedId }); }
+function upgradeTrack(track) {
+  if (selectedId !== null) send({ t: "upgrade", id: selectedId, track });
+  else if (troopKind && tab === "troops" && track !== "range") send({ t: "upgrade_troop", kind: troopKind, track });
+}
 function sell() { if (selectedId !== null) send({ t: "sell", id: selectedId }); }
 function cycleMode() {
   const t = selectedId !== null && towerById(selectedId);
   if (!t) return;
   const keys = Object.keys(MODES);
-  send({ t: "mode", id: t[0], mode: keys[(keys.indexOf(t[6]) + 1) % keys.length] });
+  send({ t: "mode", id: t[0], mode: keys[(keys.indexOf(t[7]) + 1) % keys.length] });
 }
 function toggleStrike() {
   const p = me(); if (!p || p.cd > 0) return;
-  striking = !striking; buildKind = null; selectedId = null;
+  striking = !striking; buildKind = null; selectedId = null; troopKind = null;
   refreshSelection();
 }
-function cancel() { buildKind = null; striking = false; selectedId = null; refreshSelection(); }
+function cancel() { buildKind = null; striking = false; selectedId = null; troopKind = null; refreshSelection(); }
+$("tab-towers").onclick = () => setTab("towers");
+$("tab-troops").onclick = () => setTab("troops");
 
 $("login-form").onsubmit = e => {
   e.preventDefault();
@@ -312,9 +417,15 @@ document.addEventListener("keydown", e => {
   shiftDown = e.shiftKey;
   if (/INPUT|SELECT/.test(e.target.tagName) || $("game").hidden || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase(), digit = /^Digit([1-9])$/.exec(e.code);
-  if (digit) { const kind = Object.keys(content.towers)[digit[1] - 1]; if (kind) pick(kind); }
+  if (e.code === "Backquote") { e.preventDefault(); setTab(tab === "troops" ? "towers" : "troops"); }
+  else if (digit) {
+    const kind = Object.keys(tab === "troops" ? content.troops : content.towers)[digit[1] - 1];
+    if (kind) (tab === "troops" ? pickTroop : pick)(kind);
+  }
   else if (k === "escape") cancel();
-  else if (k === "u") upgrade();
+  else if (k === "p") upgradeTrack("power");
+  else if (k === "s") upgradeTrack("speed");
+  else if (k === "r") upgradeTrack("range");
   else if (k === "x") sell();
   else if (k === "t") cycleMode();
   else if (k === "q") toggleStrike();
@@ -331,12 +442,22 @@ function point(e) {
   const r = canvas.getBoundingClientRect();
   return { x: (e.clientX - r.left) / r.width * map.w, y: (e.clientY - r.top) / r.height * map.h };
 }
+// Index of the citadel under a point (tile units), or -1.
+function citadelAt(p) {
+  return (map.citadels || []).findIndex(([cx, cy]) => Math.abs(p.x - cx - 0.5) <= 1.4 && Math.abs(p.y - cy - 0.5) <= 1.4);
+}
 canvas.onpointermove = e => { if (map) hover = point(e); };
 canvas.onpointerleave = () => { hover = null; };
 canvas.oncontextmenu = e => { e.preventDefault(); cancel(); };
 canvas.onpointerdown = e => {
   if (!map || !snap || e.button !== 0) return;
   const p = hover = point(e), x = Math.floor(p.x), y = Math.floor(p.y);
+  if (troopKind && tab === "troops") { // one click, one troop
+    const i = citadelAt(p);
+    if (i < 0 || i === meIndex()) toast("Click a rival's citadel to send a troop.");
+    else send({ t: "send", kind: troopKind, to: snap.players[i].name });
+    return;
+  }
   if (striking) { send({ t: "strike", x: p.x, y: p.y }); striking = false; }
   else {
     const t = snap.towers.find(t => t[2] === x && t[3] === y);
@@ -402,9 +523,15 @@ function paintTerrain() {
     g.globalAlpha = 0.35; disc(g, x, y, r, b.edge, b.speck, 0.1);
   }
   g.globalAlpha = 1;
+  if (map.claims) { // each player's ground, faintly tinted in their colour
+    map.claims.forEach((row, y) => [...row].forEach((c, x) => {
+      if (c !== ".") { g.fillStyle = PLAYER_COLOURS[+c % PLAYER_COLOURS.length]; g.globalAlpha = 0.17; g.fillRect(x, y, 1, 1); }
+    }));
+    g.globalAlpha = 1;
+  }
   g.lineCap = "round"; g.lineJoin = "round";
   for (const [colour, width] of [[b.edge, 1.08], [b.path, 0.86]]) {
-    for (const path of map.paths) {
+    for (const path of map.roads || map.paths) {
       g.strokeStyle = colour; g.lineWidth = width; g.beginPath();
       path.forEach(([x, y], i) => i ? g.lineTo(x + 0.5, y + 0.5) : g.moveTo(x + 0.5, y + 0.5));
       g.stroke();
@@ -414,7 +541,7 @@ function paintTerrain() {
     if (c === "#") {
       for (let i = 0; i < 4; i++) { g.fillStyle = b.edge; g.globalAlpha = 0.35; g.fillRect(x + rnd(), y + rnd(), 0.09, 0.07); }
       g.globalAlpha = 1;
-    } else if (c === "x" && Math.max(Math.abs(x - map.citadel[0]), Math.abs(y - map.citadel[1])) > 1) {
+    } else if (c === "x" && !(map.citadels || [map.citadel]).some(([cx, cy]) => Math.max(Math.abs(x - cx), Math.abs(y - cy)) <= 1)) {
       drawRuin(g, x, y, b, rnd);
     } else if (c === "*") {
       g.strokeStyle = "#e8c66a"; g.lineWidth = 0.05; g.globalAlpha = 0.85;
@@ -427,8 +554,12 @@ function paintTerrain() {
       g.strokeStyle = "#00000022"; g.lineWidth = 0.02; g.strokeRect(x, y, 1, 1);
     }
   }));
-  for (const path of map.paths) drawGate(g, path[0][0] + 0.5, path[0][1] + 0.5);
-  drawCitadel(g, map.citadel[0] + 0.5, map.citadel[1] + 0.5);
+  if (map.citadels) { // PvP: gates here, citadels are drawn live (they have owners and health)
+    for (const [x, y] of map.gates) drawGate(g, x + 0.5, y + 0.5);
+  } else {
+    for (const path of map.paths) drawGate(g, path[0][0] + 0.5, path[0][1] + 0.5);
+    drawCitadel(g, map.citadel[0] + 0.5, map.citadel[1] + 0.5);
+  }
 }
 function drawRuin(g, x, y, b, rnd) {
   g.fillStyle = "#0005"; g.fillRect(x + 0.18, y + 0.22, 0.78, 0.74);
@@ -458,15 +589,15 @@ function drawGate(g, x, y) {
   }
   disc(g, x, y, 0.3, "#c2452c");
 }
-function drawCitadel(g, x, y) {
+function drawCitadel(g, x, y, colour = "#c29b52") {
   g.fillStyle = "#0007"; g.fillRect(x - 1.25, y - 1.15, 2.7, 2.65);
   g.fillStyle = "#57514a"; g.fillRect(x - 1.3, y - 1.3, 2.6, 2.6);
-  g.strokeStyle = "#c29b52"; g.lineWidth = 0.1; g.strokeRect(x - 1.3, y - 1.3, 2.6, 2.6);
+  g.strokeStyle = colour; g.lineWidth = 0.1; g.strokeRect(x - 1.3, y - 1.3, 2.6, 2.6);
   for (const dx of [-1.15, 1.15]) for (const dy of [-1.15, 1.15]) {
     disc(g, x + dx, y + dy, 0.36, "#6d665c", "#23201c", 0.07);
     poly(g, [[x + dx - 0.2, y + dy + 0.1], [x + dx, y + dy - 0.5], [x + dx + 0.2, y + dy + 0.1]], "#6a231c", "#23201c", 0.04);
   }
-  poly(g, [[x - 0.72, y + 0.9], [x - 0.72, y - 0.3], [x, y - 1.2], [x + 0.72, y - 0.3], [x + 0.72, y + 0.9]], "#3a342e", "#c29b52", 0.07);
+  poly(g, [[x - 0.72, y + 0.9], [x - 0.72, y - 0.3], [x, y - 1.2], [x + 0.72, y - 0.3], [x + 0.72, y + 0.9]], "#3a342e", colour, 0.07);
   disc(g, x, y - 0.15, 0.32, "#e8a63c", "#23201c", 0.07);
   for (let i = 0; i < 4; i++) {
     const a = i * Math.PI / 4;
@@ -476,13 +607,13 @@ function drawCitadel(g, x, y) {
   g.lineTo(x + 0.24, y + 0.9); g.lineTo(x - 0.24, y + 0.9); g.fill();
 }
 
-function drawTower(g, kind, x, y, level, angle, colour, time) {
+function drawTower(g, kind, x, y, ranks, angle, colour, time) {
   g.save(); g.translate(x, y); g.lineCap = "round";
   poly(g, [[-0.28, -0.46], [0.28, -0.46], [0.46, -0.28], [0.46, 0.28], [0.28, 0.46], [-0.28, 0.46], [-0.46, 0.28], [-0.46, -0.28]],
     "#2c2925", colour, 0.08);
   if (kind === "sentry") {
     g.rotate(angle);
-    for (const o of level > 2 ? [-0.15, 0, 0.15] : [-0.09, 0.09]) line(g, 0.05, o, 0.47, o, "#c9c4b8", 0.08);
+    for (const o of ranks[0] + ranks[1] >= 3 ? [-0.15, 0, 0.15] : [-0.09, 0.09]) line(g, 0.05, o, 0.47, o, "#c9c4b8", 0.08);
     disc(g, 0, 0, 0.25, "#7b8087", "#17151a", 0.06);
     g.fillStyle = colour; g.fillRect(-0.17, -0.07, 0.2, 0.14);
   } else if (kind === "pyre") {
@@ -521,9 +652,9 @@ function drawTower(g, kind, x, y, level, angle, colour, time) {
     for (const o of [-0.07, 0.06]) disc(g, o, -0.16 - p * 0.04, 0.04, "#fff0b0"); // rising coins
   }
   g.restore();
-  for (let i = 0; i < level - 1; i++) { // rank studs
-    disc(g, x - 0.32 + i * 0.18, y + 0.36, 0.065, "#ffd27a", "#201a10", 0.025);
-  }
+  for (let i = 0; i < ranks[1]; i++) disc(g, x - 0.34 + i * 0.14, y + 0.38, 0.06, "#ffd27a", "#201a10", 0.025); // power studs, gold
+  for (let i = 0; i < ranks[0]; i++) disc(g, x + 0.34 - i * 0.14, y + 0.38, 0.06, "#7fd8d4", "#102022", 0.025); // speed studs, cyan
+  for (let i = 0; i < (ranks[2] || 0); i++) disc(g, x - 0.14 + i * 0.14, y + 0.46, 0.055, "#b6e06a", "#18220c", 0.025); // range studs, green
 }
 
 function drawEnemy(g, kind, x, y, angle, time, id) {
@@ -560,6 +691,39 @@ function drawEnemy(g, kind, x, y, angle, time, id) {
       disc(g, 0.48, s * 0.08, 0.05, "#ffd23c");
     }
     for (let i = 0; i < 4; i++) disc(g, -0.38 + i * 0.17, Math.sin(i * 2.4) * 0.22, 0.09, "#b9786a");
+  }
+  g.restore();
+}
+
+function drawTroop(g, kind, x, y, angle, time, id, colour) {
+  g.save(); g.translate(x, y); g.rotate(angle); g.lineCap = "round";
+  const w = Math.sin(time * 10 + id) * 0.05;
+  g.fillStyle = "#0006"; g.beginPath(); g.ellipse(0.02, 0.08, 0.3, 0.2, 0, 0, TAU); g.fill();
+  if (kind === "conscript") { // shaven, shackled, expendable
+    poly(g, [[0.18, 0], [-0.12, -0.18 - w], [-0.2, 0], [-0.12, 0.18 - w]], "#6f675a", "#17140f", 0.05);
+    g.fillStyle = colour; g.fillRect(-0.08, -0.17, 0.1, 0.34);
+    disc(g, 0.05, 0, 0.09, "#cdbfa2", "#17140f", 0.03); line(g, 0, 0.14, 0.26, 0.14, "#9b958a", 0.04);
+  } else if (kind === "outrider") { // a rider low over a bike
+    disc(g, 0.26, 0, 0.12, "#111", "#a8a395", 0.04); disc(g, -0.26, 0, 0.12, "#111", "#a8a395", 0.04);
+    poly(g, [[0.3, -0.05], [0.3, 0.05], [-0.28, 0.1], [-0.28, -0.1]], "#5a4f3a", "#17140f", 0.04);
+    disc(g, -0.02, 0, 0.12, "#8c836f", "#17140f", 0.04); g.fillStyle = colour; g.fillRect(-0.3, -0.03, 0.14, 0.06);
+    line(g, -0.12, -0.04, -0.44, -0.04 + w, colour, 0.05);
+  } else if (kind === "zealot") { // robed, trailing a burning censer
+    poly(g, [[0.2, -0.1], [0.2, 0.1], [-0.3, 0.26 + w], [-0.3, -0.26 - w]], "#7a2a22", "#190a08", 0.05);
+    g.fillStyle = colour; g.fillRect(-0.12, -0.24, 0.07, 0.48);
+    disc(g, 0.06, 0, 0.11, "#d8c7a4", "#190a08", 0.03);
+    line(g, 0.1, 0.12, 0.38, 0.3 + w * 2, "#bdb6a4", 0.03); disc(g, 0.38, 0.3 + w * 2, 0.08 + Math.abs(w), "#ff9a2e");
+  } else if (kind === "legionary") { // plate and pauldrons
+    for (const s of [-1, 1]) disc(g, 0, s * 0.26, 0.14, colour, "#17140f", 0.05);
+    disc(g, -0.02, 0, 0.26, "#6a7077", "#17140f", 0.06);
+    disc(g, 0.04, 0, 0.12, "#a9adb2", "#17140f", 0.04); line(g, 0.1, 0, 0.18, 0, "#c34a32", 0.06);
+    line(g, 0.06, 0.17, 0.5, 0.17, "#2b2e32", 0.08);
+  } else { // walker: a siege engine on legs
+    for (const s of [-1, 1]) for (const i of [-0.28, 0.2]) line(g, i, s * 0.3, i + 0.22 * Math.sign(w + 1e-6) * s * 0.4, s * 0.68, "#2d2a26", 0.12);
+    poly(g, [[0.5, -0.24], [0.5, 0.24], [0.24, 0.46], [-0.46, 0.4], [-0.46, -0.4], [0.24, -0.46]], "#5d5a52", "#171512", 0.07);
+    g.fillStyle = colour; g.fillRect(-0.4, -0.12, 0.5, 0.24);
+    disc(g, -0.05, 0, 0.18, "#3c3a35", "#171512", 0.05);
+    line(g, 0.1, 0, 0.82, 0, "#2b2a27", 0.17); disc(g, 0.82, 0, 0.09, "#ff7a36");
   }
   g.restore();
 }
@@ -633,12 +797,42 @@ function addEffect(ev, now) {
     });
   } else if (type === "leak") {
     flash = now;
+  } else if (type === "hit" && map.citadels) { // a troop or a leaked enemy reaches a citadel
+    const [, i, dmg] = ev, c = map.citadels[i];
+    add(900, (g, k) => {
+      g.globalAlpha = 1 - k;
+      disc(g, c[0] + 0.5, c[1] + 0.5, 1.2 + k * 1.4, null, "#ff4a32", 0.12);
+      g.fillStyle = "#ffd8c0"; g.font = "bold 0.75px system-ui, sans-serif"; g.textAlign = "center";
+      g.fillText(`-${dmg}`, c[0] + 0.5, c[1] - 1.5 - k);
+    });
+    if (i === meIndex()) flash = now;
+  } else if (type === "fall" && map.citadels) {
+    const c = map.citadels[ev[1]];
+    add(1400, (g, k) => {
+      g.globalAlpha = 1 - k;
+      disc(g, c[0] + 0.5, c[1] + 0.5, 0.6 + k * 3.2, "#ffb04a"); disc(g, c[0] + 0.5, c[1] + 0.5, 0.4 + k * 2.4, null, "#fff2c4", 0.15);
+    });
+    addChat(null, `${snap.players[ev[1]].name}'s citadel has fallen!`);
   }
 }
 
 function rangeCircle(g, x, y, r, min, good) {
   disc(g, x, y, r, good ? "#e4dac41a" : "#d0402a22", good ? "#e4dac4aa" : "#d0402a", 0.04);
   if (min) disc(g, x, y, min, null, "#d0402a99", 0.04);
+}
+
+function drawLiveCitadel(g, cx, cy, i, time) {
+  const q = snap.players[i], colour = PLAYER_COLOURS[i % PLAYER_COLOURS.length];
+  g.save();
+  if (q && !q.alive) g.globalAlpha = 0.35;
+  drawCitadel(g, cx + 0.5, cy + 0.5, colour);
+  g.restore();
+  if (!q) return;
+  const above = cy >= 3, ty = above ? cy - 1.62 : cy + 2.2, frac = Math.max(0, q.hp) / content.pvpHealth;
+  g.fillStyle = "#000a"; g.fillRect(cx - 0.8, ty, 2.6, 0.2);
+  g.fillStyle = frac > 0.5 ? "#9ac25a" : frac > 0.25 ? "#e0b13c" : "#d0402a"; g.fillRect(cx - 0.8, ty, 2.6 * frac, 0.2);
+  g.fillStyle = q.alive ? colour : "#8a8a8a"; g.font = "bold 0.62px system-ui, sans-serif"; g.textAlign = "center";
+  g.fillText(q.alive ? q.name : `${q.name} (fallen)`, cx + 0.5, above ? ty - 0.12 : ty + 0.78);
 }
 
 function frame(now) {
@@ -651,21 +845,28 @@ function frame(now) {
   g.lineCap = "round";
 
   const selected = selectedId !== null && towerById(selectedId);
+  if (isPvp() && buildKind) { // show whose ground this is while placing
+    g.fillStyle = PLAYER_COLOURS[meIndex() % PLAYER_COLOURS.length] + "30";
+    map.claims.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === String(meIndex())) g.fillRect(x, y, 1, 1); });
+  }
   if (selected) {
-    const [, kind, x, y, level] = selected, s = content.towers[kind].levels[level - 1];
+    const [, kind, x, y, sp, pw, , , , , rc] = selected, s = towerStats(kind, sp, pw, rc);
     if (s.range) rangeCircle(g, x + 0.5, y + 0.5, s.range * (map.tiles[y][x] === "*" ? content.relicBonus : 1), s.min_range, true);
   }
-  for (const [, kind, x, y, level, owner, , angle] of snap.towers)
-    drawTower(g, kind, x + 0.5, y + 0.5, level, angle, colourOf(owner), time);
+  for (const [, kind, x, y, sp, pw, owner, , angle, , rc] of snap.towers)
+    drawTower(g, kind, x + 0.5, y + 0.5, [sp, pw, rc], angle, colourOf(owner), time);
+  if (map.citadels) map.citadels.forEach(([cx, cy], i) => drawLiveCitadel(g, cx, cy, i, time));
 
   const alpha = Math.min(1, (now - snapAt) / snapGap), bars = [];
-  for (const [id, kind, lane, d, hp, flags] of snap.enemies) {
+  for (const [id, kind, lane, d, hp, flags, from] of snap.enemies) {
     const before = prev && prev.byId.get(id);
     const p = enemyPosition(lane, before ? before[3] + (d - before[3]) * alpha : d);
-    drawEnemy(g, kind, p.x, p.y, p.angle, time, id);
+    if (from >= 0) drawTroop(g, kind, p.x, p.y, p.angle, time, id, PLAYER_COLOURS[from % PLAYER_COLOURS.length]);
+    else drawEnemy(g, kind, p.x, p.y, p.angle, time, id);
     if (flags & 1) disc(g, p.x, p.y, 0.3, "#6fd6e033", "#9ff2f8aa", 0.03);
     if (flags & 2) disc(g, p.x + Math.sin(time * 20 + id) * 0.1, p.y - 0.18, 0.08, "#ff9a2e");
-    if (hp < 1 || kind === "boss") bars.push([p.x, p.y, hp, kind === "boss" ? 1.6 : 0.64, kind === "boss" ? 0.75 : 0.4]);
+    const big = kind === "boss" || kind === "walker";
+    if (hp < 1 || big) bars.push([p.x, p.y, hp, big ? 1.6 : 0.64, big ? 0.75 : 0.4]);
   }
   for (const [x, y, hp, w, up] of bars) {
     g.fillStyle = "#000a"; g.fillRect(x - w / 2, y - up, w, 0.09);
@@ -678,14 +879,23 @@ function frame(now) {
 
   if (hover && striking) {
     disc(g, hover.x, hover.y, content.strikeRadius, "#ff4a3222", "#ff4a32", 0.07);
+  } else if (hover && troopKind && tab === "troops") { // aim at a rival's citadel
+    const i = citadelAt(hover), q = i >= 0 && snap.players[i];
+    if (q && i !== meIndex()) {
+      const [cx, cy] = map.citadels[i], ok = q.alive && me().req >= content.troops[troopKind].cost;
+      disc(g, cx + 0.5, cy + 0.5, 2.1, ok ? "#ff4a3222" : "#80808022", ok ? "#ff4a32" : "#8a8a8a", 0.08);
+      line(g, cx - 1.9, cy + 0.5, cx + 2.9, cy + 0.5, ok ? "#ff4a3299" : "#8a8a8a88", 0.04);
+      line(g, cx + 0.5, cy - 1.9, cx + 0.5, cy + 2.9, ok ? "#ff4a3299" : "#8a8a8a88", 0.04);
+    }
   } else if (hover && buildKind) {
     const x = Math.floor(hover.x), y = Math.floor(hover.y), c = map.tiles[y]?.[x];
-    const s = content.towers[buildKind].levels[0], p = me();
-    const ok = (c === "." || c === "*") && !snap.towers.some(t => t[2] === x && t[3] === y) && p && p.req >= s.cost;
+    const d = content.towers[buildKind], s = d.base, p = me();
+    const ok = (c === "." || c === "*") && !snap.towers.some(t => t[2] === x && t[3] === y) && p && p.req >= d.cost
+      && (!isPvp() || (p.alive && map.claims[y][x] === String(meIndex())));
     if (s.range) rangeCircle(g, x + 0.5, y + 0.5, s.range * (c === "*" ? content.relicBonus : 1), s.min_range, ok);
     else disc(g, x + 0.5, y + 0.5, 0.5, ok ? "#e4dac41a" : "#d0402a22", ok ? "#e4dac4aa" : "#d0402a", 0.04);
     g.globalAlpha = ok ? 0.8 : 0.35;
-    drawTower(g, buildKind, x + 0.5, y + 0.5, 1, -Math.PI / 2, p ? colourOf(myName) : "#fff", time);
+    drawTower(g, buildKind, x + 0.5, y + 0.5, [0, 0], -Math.PI / 2, p ? colourOf(myName) : "#fff", time);
     g.globalAlpha = 1;
   }
 

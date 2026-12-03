@@ -41,9 +41,35 @@ The owner did not specify these. They are open to change.
 
 ## 2. Current status
 
+**PvP mode and speed/power upgrades (version 1.2.0)**
+
+- Requested by the owner: a PvP mode for up to 6 players with one random road network joining every citadel; players send
+  troops at each other and still defend with normal towers; two wave generators stay so fodder always pays out;
+  a Towers / Troops tab (`~`, number keys, click a rival's citadel sends one troop); troops trade speed for
+  citadel damage, grimdark theming; a landed troop pays its sender; upgrades split into speed and power
+  (towers: fire rate and damage; troops: march speed and health) because players need more to spend money on.
+- Decisions I made, open to change: citadel health 100; build only on your own territory (ground within 3.5 tiles
+  of the first `depth` road tiles out of your citadel, nearer citadel wins, trimmed so everyone gets the same tile
+  count); citadels and gates are always leaves of the road tree (a route never passes through a third citadel);
+  every route (gate to citadel, citadel to citadel) is a precomputed entry in `map["paths"]` and a unit is a normal `Enemy`
+  on that lane; each living citadel gets its own solo-sized wave (0.8x count, 0.7x health, gentler growth) split
+  across both gates; killer takes the bounty; no friendly fire; troops do not hold a wave open; an eliminated
+  player's towers are removed; no gifts; no joining a running PvP battle (rejoining by name works); splash
+  radius and chain length never grow; towers have a third upgrade track, range (key `R`, owner's `reach` rank, last entry of a
+  tower in `state`); Obelisk has power and range, Tithe only power. Protocol 4.
+- Checked: 46 automated tests (map validity over 600 PvP maps, rules, upgrade tracks, a PvP network test); two-browser
+  Playwright run (PvP start, tabs, building on own ground only, refusal elsewhere, upgrades by key, troops by click,
+  no browser errors; script not kept); a co-op browser run (tabs hidden, no errors).
+- **Balance is bot-tuned only.** Co-op: the bot wins about 14 of 24 solo games on seeds 100-123 (16 of 24 before the upgrade split) and 6 of 6
+  four-player games. Without a range track it won 1 of 24: range matters a lot, so mind it when tuning `RANGE_STEPS`. PvP: bots that trickle troops never decide a game; fodder attrition ends it after 30 to 60
+  minutes. Saving up and sending a mass of legionaries or walkers lands about half and ends a 4-player battle in
+  about 16 to 18 minutes; conscripts, outriders and zealots mostly die. Tune `TROOPS` hp and costs, `PVP_*`
+  constants and `PVP_SPEC` first. Human play has not been tried.
+- Root `CONTEXT.md` and `MANIFEST.md` are older copies; only `agent/` is kept current.
+
 **Works, and was checked**
 
-- 25 automated tests pass (Python 3.12 in the assistant's sandbox; the owner's target is 3.13).
+- 46 automated tests pass (25 before PvP) (Python 3.12 in the assistant's sandbox; the owner's target is 3.13).
 - A one-off two-browser Playwright run covered login, room create and join,
   building, upgrading, targeting, chat, calling a wave, orbital strike, defeat
   screen, restart with a new map, and a 390 px wide layout. No browser errors.
@@ -269,7 +295,10 @@ message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py`
 | `chat` | `text` | Whitespace collapsed, cut at 200 characters. |
 | `start` | `difficulty`, `mode` (`campaign` or `endless`), `map` (object, e.g. `{"size": "large"}`), all optional | Host only. Also restarts after a finished battle. Missing fields take their defaults (veteran, campaign, medium); unknown values or keys are rejected with an `error`. |
 | `build` | `kind`, `x`, `y` (ints) | |
-| `upgrade`, `sell` | `id` (int) | |
+| `upgrade` | `id` (int), `track` (`speed` or `power`) | |
+| `sell` | `id` (int) | |
+| `send` | `kind` (troop), `to` (rival's name) | PvP only: pays and sends one troop |
+| `upgrade_troop` | `kind`, `track` | PvP only: applies to troops sent afterwards |
 | `mode` | `id`, `mode` | `first`, `last`, `strong` |
 | `strike` | `x`, `y` (numbers, tile units) | |
 | `call` | | Start the next wave now. |
@@ -309,6 +338,8 @@ message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py`
 | `mark` | x, y, radius, delaySeconds |
 | `die` | x, y, enemyKind |
 | `leak` | livesLost |
+| `hit` | seat of the citadel hit, damage, sender seat (-1 for wave enemies) (PvP) |
+| `fall` | seat (PvP) |
 
 Enemies are sent as lane plus distance, not coordinates. `Game._place` (server)
 and `enemyPosition` (client) must compute position the same way.
@@ -580,3 +611,4 @@ workflow, which publishes on `v*.*.*` tags) tag the commit `v<version>`. Bump
 Update this file when behaviour, protocol, limits, balance or status changes, and
 `MANIFEST.md` when files are added, removed or change responsibility. Where they
 disagree with the code, the code is right and the document needs fixing.
+
