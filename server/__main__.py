@@ -3,6 +3,7 @@ import logging
 import os
 import signal
 
+from . import __version__
 from .lobby import Lobby
 from .web import Server
 
@@ -21,7 +22,7 @@ async def main():
             loop.add_signal_handler(sig, stop.set)
         except NotImplementedError:  # Windows
             pass
-    logging.getLogger("sanctum-mortis").info("listening on http://%s:%s", host, port)
+    logging.getLogger("sanctum-mortis").info("Sanctum Mortis %s listening on http://%s:%s", __version__, host, port)
     await stop.wait()
     housekeeping.cancel()
     server.close()

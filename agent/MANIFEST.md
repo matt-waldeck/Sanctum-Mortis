@@ -10,8 +10,11 @@ Every file in the project and what it is responsible for. See
 ```
 sanctum-mortis/
 ├── README.md
+├── CHANGELOG.md
+├── LICENSE
 ├── Dockerfile
 ├── .dockerignore
+├── .github/workflows/docker-publish.yml
 ├── agent/
 │   ├── CONTEXT.md
 │   └── MANIFEST.md
@@ -41,6 +44,9 @@ sanctum-mortis/
 | File | Image | Purpose |
 |---|---|---|
 | `README.md` | no | How to run, play and deploy. |
+| `CHANGELOG.md` | no | What changed in each version. |
+| `LICENSE` | no | GNU GPL version 3. |
+| `.github/workflows/docker-publish.yml` | no | GitHub Action that builds and publishes the Docker image (on `main`, a nightly schedule and `v*.*.*` tags). |
 | `Dockerfile` | n/a | `python:3.13-slim`; copies `server/` and `static/`; makes `/app` readable; runs as user `sanctum`; port 8080; health check on `/healthz`; starts `python -m server`. |
 | `.dockerignore` | n/a | Excludes caches, `tests` and `.git` from the build context. |
 
@@ -68,13 +74,13 @@ All but the login screen were captured before the rename; none of them show the 
 
 | File | Image | Responsibility | Main contents | Imports from project |
 |---|---|---|---|---|
-| `__init__.py` | yes | Marks the package. Empty. | | |
-| `__main__.py` | yes | Entry point. | `main()`: reads `HOST` and `PORT`, starts the server and housekeeping, shuts down on SIGINT or SIGTERM. | `lobby`, `web` |
+| `__init__.py` | yes | Marks the package and holds the version. | `__version__` | |
+| `__main__.py` | yes | Entry point. | `main()`: reads `HOST` and `PORT`, starts the server and housekeeping, logs the version, shuts down on SIGINT or SIGTERM. | `__init__`, `lobby`, `web` |
 | `content.py` | yes | All balance data. Edit here to tune. | Constants (players, lives, money, timers, strike, difficulties); `TOWERS`, `ENEMIES`, `WAVES`; `wave_hp_multiplier()`, `player_scaling()`. | none |
 | `mapgen.py` | yes | Random battlefields from a seed. | `generate(seed=None, options=None)`, `clean_options`, `SIZES`, `OPTIONS`, `new_seed()`, tile characters, `BIOMES`, lattice walk (`_walk`, `_lanes`, `_branch`). | none |
 | `game.py` | yes | Authoritative simulation. No I/O, no clock. | `Game` (actions: `build`, `upgrade`, `sell`, `set_mode`, `gift`, `strike`, `call_wave`, `add_player`; `tick(dt)`; `snapshot()`; `drain_events()`), `Player`, `Tower`, `Enemy`, `Rejected`. | `content`, `mapgen` |
 | `lobby.py` | yes | Names, rooms, protocol, real-time loop. | `Lobby` (`connect`, `disconnect`, `receive`, `_dispatch`, `_hello`, `housekeeping`), `Room` (`start`, `_run`, `broadcast`), `Session` (rate limit), `clean_name()`. | `content`, `game` |
-| `web.py` | yes | HTTP and WebSocket on asyncio. | `Server.handle`, `WebSocket` (framing, ping, limits), `FILES` whitelist, `accept_key()`, `encode_frame()`. | none (given a `Lobby`) |
+| `web.py` | yes | HTTP and WebSocket on asyncio. | `Server.handle`, `WebSocket` (framing, ping, limits), `FILES` whitelist, `accept_key()`, `encode_frame()`. | `__init__` (given a `Lobby`) |
 
 ## `static/` (browser client, no build step)
 
@@ -109,9 +115,7 @@ All but the login screen were captured before the rename; none of them show the 
 
 ## Not in the project
 
-There is no `requirements.txt` (no third-party runtime packages), no database, no
-asset files, no CI configuration and no version control history. The unit tests
-need nothing beyond Python. Browser testing during the first build used
+There is no `requirements.txt` (no third-party runtime packages), no database and no
+asset files. The unit tests need nothing beyond Python. Browser testing during the first build used
 Playwright through a throwaway script that was not kept.
 
-No licence file has been chosen.

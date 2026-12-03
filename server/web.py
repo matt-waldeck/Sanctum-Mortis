@@ -6,6 +6,8 @@ import logging
 import struct
 from pathlib import Path
 
+from . import __version__
+
 log = logging.getLogger("sanctum-mortis")
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -116,6 +118,7 @@ class Server:
         digest = hashlib.sha1(b"".join(body for _, (body, _) in sorted(self.files.items()))).hexdigest()[:10]
         for url in ("/", "/index.html"):
             page, ctype = self.files[url]
+            page = page.replace(b"__VERSION__", __version__.encode())
             page = page.replace(b'src="app.js"', f'src="app.js?v={digest}"'.encode())
             page = page.replace(b'href="style.css"', f'href="style.css?v={digest}"'.encode())
             self.files[url] = (page, ctype)

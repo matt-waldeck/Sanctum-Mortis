@@ -7,6 +7,7 @@ import struct
 import unittest
 from pathlib import Path
 
+from server import __version__
 from server import content as C
 from server.lobby import Lobby
 from server.web import Server, accept_key
@@ -90,6 +91,8 @@ class NetTests(unittest.IsolatedAsyncioTestCase):
         for path in ("/", "/app.js", "/style.css", "/healthz"):
             self.assertTrue((await self.http(path)).startswith(b"HTTP/1.1 200"), path)
         page = await self.http("/")
+        self.assertIn(f"Version {__version__}".encode(), page)
+        self.assertNotIn(b"__VERSION__", page)
         self.assertRegex(page, rb'src="app\.js\?v=[0-9a-f]{10}"')
         self.assertRegex(page, rb'href="style\.css\?v=[0-9a-f]{10}"')
         self.assertTrue((await self.http("/app.js?v=abc")).startswith(b"HTTP/1.1 200"))  # the query is ignored
