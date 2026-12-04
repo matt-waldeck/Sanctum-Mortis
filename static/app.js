@@ -309,7 +309,7 @@ function statLine(s) {
 function renderAllies() {
   const p = me(), pvp = isPvp();
   const view = snap.players.map(q => [q.name, q.req, q.online, q.kills, q.hp, q.alive, q.landed]);
-  if (!changed("allies", [view, p.req >= 50])) return;
+  if (!changed("allies", [view, p.req >= 1])) return;
   $("allies").replaceChildren(...snap.players.map(q => {
     const mark = el("i"); mark.style.background = colourOf(q.name);
     if (pvp) {
@@ -323,8 +323,8 @@ function renderAllies() {
       el("span", { textContent: q.name + (q.online ? "" : " (away)") }),
       el("small", { textContent: `${q.req} req, ${q.kills} kills` }));
     if (q.name !== myName && q.online)
-      row.append(el("button", { textContent: "+50", title: `Send 50 requisition to ${q.name}`, disabled: p.req < 50,
-        onclick: () => send({ t: "gift", to: q.name, amount: 50 }) }));
+      row.append(el("button", { textContent: "Send\u2026", title: `Send requisition credits to ${q.name}`, disabled: p.req < 1,
+        onclick: () => openGift(q.name) }));
     return row;
   }));
 }
@@ -432,6 +432,26 @@ for (const b of document.querySelectorAll(".leave")) b.onclick = () => send({ t:
 $("call").onclick = () => send({ t: "call" });
 $("strike").onclick = toggleStrike;
 $("reload").onclick = () => location.reload();
+// Sending requisition credits to an ally: a small dialog to type the amount.
+let giftTo = null;
+function openGift(name) {
+  const credits = Math.floor(me().req);
+  giftTo = name;
+  $("gift-title").textContent = `Send credits to ${name}`;
+  $("gift-note").textContent = `You have ${credits} credits.`;
+  $("gift-amount").value = Math.min(50, credits);
+  $("gift-dialog").showModal();
+  $("gift-amount").select();
+}
+$("gift-form").onsubmit = e => {
+  e.preventDefault();
+  const amount = Math.floor(+$("gift-amount").value), credits = Math.floor(me().req);
+  if (!(amount >= 1)) { $("gift-note").textContent = "Enter a whole number of credits, at least 1."; return; }
+  if (amount > credits) { $("gift-note").textContent = `You only have ${credits} credits.`; return; }
+  send({ t: "gift", to: giftTo, amount });
+  $("gift-dialog").close();
+};
+$("gift-cancel").onclick = () => $("gift-dialog").close();
 $("chat-form").onsubmit = e => {
   e.preventDefault();
   const text = $("chat-input").value.trim();
@@ -441,7 +461,8 @@ $("chat-form").onsubmit = e => {
 };
 document.addEventListener("keydown", e => {
   shiftDown = e.shiftKey;
-  if (/INPUT|SELECT/.test(e.target.tagName) || $("game").hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/INPUT|SELECT/.test(e.target.tagName) || $("game").hidden || e.ctrlKey || e.metaKey || e.altKey
+      || document.querySelector("dialog[open]")) return;
   const k = e.key.toLowerCase(), digit = /^Digit([1-9])$/.exec(e.code);
   if (e.code === "Backquote") { e.preventDefault(); setTab(tab === "troops" ? "towers" : "troops"); }
   else if (digit) {
@@ -457,8 +478,9 @@ document.addEventListener("keydown", e => {
   else if (k === "t") cycleMode();
   else if (k === "q") toggleStrike();
   else if (k === " ") { e.preventDefault(); send({ t: "call" }); }
-  else if (k === "enter" && e.target.tagName !== "BUTTON") $("chat-input").focus();
+  else if (k === "enter") { e.preventDefault(); $("chat-input").focus(); } // even with a button focused after a click
 });
+$("chat-input").addEventListener("keydown", e => { if (e.key === "Escape") { $("chat-input").value = ""; $("chat-input").blur(); } });
 document.addEventListener("keyup", e => { shiftDown = e.shiftKey; });
 
 // ---------------------------------------------------------------- canvas input

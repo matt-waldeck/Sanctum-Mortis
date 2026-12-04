@@ -425,6 +425,21 @@ class PvpRuleTests(unittest.TestCase):
         self.assertTrue(g.players["p0"].online)
 
 
+class PacingTests(unittest.TestCase):
+    def test_martyr_gives_less_time_between_waves(self):
+        times = {}
+        for difficulty in C.DIFFICULTIES:
+            g = Game(["a"], seed=3, difficulty=difficulty)
+            g.call_wave("a")
+            g.enemies.clear(); g.spawns.clear()
+            g.tick(0.05)
+            self.assertEqual(g.phase, "build")
+            times[difficulty] = g.countdown
+        self.assertLess(times["martyr"], times["veteran"])
+        self.assertEqual(times["veteran"], times["recruit"])
+        self.assertAlmostEqual(times["martyr"], C.build_time("martyr"), places=1)
+
+
 class BreakdownTests(unittest.TestCase):
     def setUp(self):
         self.g = Game(["a", "b"], seed=3)

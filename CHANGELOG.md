@@ -26,6 +26,10 @@
 - **Tower popup.** Clicking a tower opens a popup beside it with its current stats, a Repair button (only
   while broken), the speed, power and range upgrades, targeting and dismantle. The sidebar no longer shows
   tower details (build and troop details stay there). `F` repairs the selected tower.
+- **Small changes.** The top-left labels now read "Citadel Integrity" and "Requisition Credits". The "+50" beside
+  an ally's name is a "Send..." button that opens a dialog to type how many credits to send. Enter jumps
+  straight to the chat box, even right after clicking a button, and Esc leaves it. On Martyr the pause
+  between waves is 8 seconds instead of 15.
 - **UI.** The map info dropdown now also shows the difficulty and the host, and a `?` beside it opens a
   list of every keyboard shortcut (PvP ones only in PvP). The Leave button and chat sit at the
   bottom of the side panel, and the chat window is taller.

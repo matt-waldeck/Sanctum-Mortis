@@ -9,7 +9,8 @@ MAX_PLAYERS = 6
 START_REQUISITION = 260
 START_LIVES = 20
 FIRST_BUILD_TIME = 30.0
-BUILD_TIME = 15.0
+BUILD_TIME = 15.0  # seconds between waves; see build_time() for the difficulty's share
+BUILD_TIME_BY_DIFFICULTY = {"recruit": 15.0, "veteran": 15.0, "martyr": 8.0}
 SELL_REFUND = 0.7
 # Wear: when a wave begins, each tower has this chance to break down. A broken tower does nothing until
 # its owner pays to repair it, a fraction of its purchase price. That is always cheaper than replacing it,
@@ -159,6 +160,11 @@ def troop_stats(kind, speed=0, power=0):
     if power:
         stats["hp"] = t["tracks"]["power"]["steps"][power - 1]["value"]
     return stats
+
+
+def build_time(difficulty):
+    """Seconds between waves. Martyr leaves less time to prepare."""
+    return BUILD_TIME_BY_DIFFICULTY.get(difficulty, BUILD_TIME)
 
 
 def pvp_wave_hp_multiplier(wave):

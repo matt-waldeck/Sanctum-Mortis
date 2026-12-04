@@ -64,9 +64,9 @@
 
 <section id="game" class="screen" hidden>
   <header id="hud">
-    <div class="stat"><span>Citadel</span><b id="lives"></b></div>
+    <div class="stat"><span>Citadel Integrity</span><b id="lives"></b></div>
     <div class="stat"><span>Wave</span><b id="wave"></b></div>
-    <div class="stat"><span>Requisition</span><b id="req"></b></div>
+    <div class="stat"><span>Requisition Credits</span><b id="req"></b></div>
     <div id="world-box">
       <button id="world" aria-haspopup="true" aria-expanded="false" aria-controls="world-info" title="About this world"></button>
       <button id="help" aria-haspopup="true" aria-expanded="false" aria-controls="keys-info" title="Keyboard shortcuts">?</button>
@@ -140,6 +140,16 @@
 <div id="stale" role="alert" hidden>This page is running an out-of-date <b>app.js</b> that does not match the server, so some choices (such as battlefield size) will be ignored. Reload with Ctrl+Shift+R. If this message stays, replace <b>static/app.js</b> with the one from the same download as the server and restart it.</div>
 <div id="toast" role="status"></div>
 <div id="offline" hidden><div class="panel"><h2>Vox link lost</h2><p id="offline-text">Reconnecting...</p><button id="reload">Reload</button></div></div>
+
+<dialog id="gift-dialog">
+  <form id="gift-form">
+    <h3 id="gift-title"></h3>
+    <label for="gift-amount">Requisition credits to send</label>
+    <input id="gift-amount" type="number" min="1" step="1" inputmode="numeric" required>
+    <p class="muted small" id="gift-note"></p>
+    <div class="row"><button type="button" id="gift-cancel">Cancel</button><button type="submit" id="gift-send">Send</button></div>
+  </form>
+</dialog>
 
 <script src="app.js"></script>
 </body>

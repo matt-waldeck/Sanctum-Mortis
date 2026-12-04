@@ -245,7 +245,7 @@ class Lobby:
         elif kind == "gift":
             to, amount = _str(msg, "to"), _int(msg, "amount")
             game.gift(s.name, to, amount)
-            room.system(f"{s.name} sent {amount} requisition to {to}.")
+            room.system(f"{s.name} sent {amount} requisition credits to {to}.")
         else:
             raise Rejected("Unknown command.")
 

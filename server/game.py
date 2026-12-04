@@ -431,7 +431,7 @@ class Game:
                 if p.online and (p.alive or not self.pvp):
                     p.req += C.wave_clear_bonus(self.wave)
             self.phase = "build"
-            self.countdown = C.BUILD_TIME
+            self.countdown = C.build_time(self.difficulty)
             self.pending = [s for s in self.pending if s[1] == "strike"]
 
     def _collect_income(self, dt):

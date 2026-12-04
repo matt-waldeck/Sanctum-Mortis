@@ -148,7 +148,7 @@ There is no database, so a single container cannot be scaled horizontally.
 
 `phase` is `build`, `wave`, `won` or `lost`.
 
-- Starts in `build` with 30 s; later build phases are 15 s.
+- Starts in `build` with 30 s; later build phases are 15 s (8 s on Martyr: `content.build_time()`).
 - Any player may call the wave early. Every online player gets 1 requisition per
   whole second skipped.
 - A wave ends when everything has spawned and died or leaked. Each online player
