@@ -2,6 +2,11 @@
 
 ## 1.2.0
 
+- **Small-game income.** Co-op bounties and wave-clear bonuses are multiplied by 1.25 for a lone player and
+  1.12 for two (`content.SMALL_GAME_INCOME`; PvP and 3+ players unchanged). Income per player was already
+  equal at every player count, but a lone defender faces more enemy health per player and has no allies'
+  towers to lean on. Bots, seeds 100-123: solo 13 of 24 wins before, 23 of 24 after; two players 23 of 24.
+
 - **PvP mode.** The host can choose PvP (2 to 6 players, last citadel standing). Every player has a
   citadel of their own (100 health), all joined by one random road network. Two gates act as
   wave generators and keep sending ordinary enemies at every living citadel, so there is always

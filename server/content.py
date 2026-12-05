@@ -229,6 +229,18 @@ def wave_clear_bonus(wave):
     return 35 + 5 * min(wave, MAX_WAVES)
 
 
+# Small co-op games earn a little extra from bounties and wave-clear bonuses. Bounties already shrink as
+# the enemy count grows with the player count, so income per player is flat, but a lone defender (or a pair)
+# faces more enemy health per player and gets no help from allies' towers. Bot-tuned: solo won 13 of 24
+# without it. Not used in PvP.
+SMALL_GAME_INCOME = {1: 1.25, 2: 1.12}
+
+
+def income_multiplier(players):
+    """Factor on co-op bounties and wave-clear bonuses for the number of online players."""
+    return SMALL_GAME_INCOME.get(players, 1.0)
+
+
 def wave_hp_multiplier(wave):
     n = wave - 1
     return 1.0 + 0.13 * n + 0.014 * n * n

@@ -302,6 +302,7 @@ class Game:
         if self.pvp:
             return self._start_pvp_wave()
         count_mult, hp_mult = C.player_scaling(self.online_count())
+        income = C.income_multiplier(self.online_count())
         hp_mult *= C.wave_hp_multiplier(self.wave) * C.DIFFICULTIES[self.difficulty]
         lanes = len(self.map["paths"])
         t, n = 0.5, 0
@@ -309,10 +310,10 @@ class Game:
             spec = C.ENEMIES[kind]
             if spec.get("boss"):
                 # Bosses get tougher rather than more numerous.
-                number, hp, bounty = count, spec["hp"] * hp_mult * count_mult ** 0.7, spec["bounty"]
+                number, hp, bounty = count, spec["hp"] * hp_mult * count_mult ** 0.7, spec["bounty"] * income
             else:
                 number = round(count * count_mult)
-                hp, bounty = spec["hp"] * hp_mult, spec["bounty"] / count_mult
+                hp, bounty = spec["hp"] * hp_mult, spec["bounty"] * income / count_mult
             for _ in range(number):
                 self.spawns.append([t, kind, n % lanes, hp, bounty, None])
                 t += gap / (1.0 if spec.get("boss") else count_mult)
@@ -427,9 +428,12 @@ class Game:
             if self.wave >= C.MAX_WAVES and self.mode == "campaign":
                 self.phase = "won"
                 return
+            bonus = C.wave_clear_bonus(self.wave)
+            if not self.pvp:
+                bonus *= C.income_multiplier(self.online_count())
             for p in self.players.values():
                 if p.online and (p.alive or not self.pvp):
-                    p.req += C.wave_clear_bonus(self.wave)
+                    p.req += bonus
             self.phase = "build"
             self.countdown = C.build_time(self.difficulty)
             self.pending = [s for s in self.pending if s[1] == "strike"]

@@ -57,7 +57,7 @@ The owner did not specify these. They are open to change.
   player's towers are removed; no gifts; no joining a running PvP battle (rejoining by name works); splash
   radius and chain length never grow; towers break down at wave start (`BREAKDOWN_CHANCE` 1%, `Game._wear`, own `rng` seeded from the map seed; broken towers do nothing; `repair` costs `REPAIR_FRACTION` 15% of price, always less than the loss from replacing); tower details and upgrades live in a popup (`#tower-pop`, `renderTowerPop`), not the sidebar; towers have a third upgrade track, range (key `R`, owner's `reach` rank, last entry of a
   tower in `state`, then `broken` 0/1); Obelisk has power and range, Tithe only power. Protocol 5.
-- Checked: 51 automated tests (map validity over 600 PvP maps, rules, upgrade tracks, a PvP network test); two-browser
+- Checked: 54 automated tests (map validity over 600 PvP maps, rules, upgrade tracks, a PvP network test); two-browser
   Playwright run (PvP start, tabs, building on own ground only, refusal elsewhere, upgrades by key, troops by click,
   no browser errors; script not kept); a co-op browser run (tabs hidden, no errors).
 - **Balance is bot-tuned only.** Co-op: the bot wins about 14 of 24 solo games on seeds 100-123 (16 of 24 before the upgrade split) and 6 of 6
@@ -69,7 +69,7 @@ The owner did not specify these. They are open to change.
 
 **Works, and was checked**
 
-- 51 automated tests pass (25 before PvP) (Python 3.12 in the assistant's sandbox; the owner's target is 3.13).
+- 54 automated tests pass (25 before PvP) (Python 3.12 in the assistant's sandbox; the owner's target is 3.13).
 - A one-off two-browser Playwright run covered login, room create and join,
   building, upgrading, targeting, chat, calling a wave, orbital strike, defeat
   screen, restart with a new map, and a 390 px wide layout. No browser errors.
@@ -162,7 +162,9 @@ There is no database, so a single container cannot be scaled horizontally.
 ### Economy and ownership
 
 - Start: 260 requisition each, 20 shared lives.
-- Every online player receives the bounty of every kill, whoever landed it.
+- Every online player receives the bounty of every kill, whoever landed it. In co-op, bounties and the
+  wave-clear bonus are multiplied by `content.income_multiplier(n)`: 1.25 for one online player, 1.12 for two,
+  1.0 from three (`SMALL_GAME_INCOME`). Not applied in PvP, to the call-early bonus or to Tithe income.
 - Selling returns 70 % of everything invested. Only the owner can sell.
 - Only the owner can upgrade or retarget, unless the owner is offline, in which
   case anyone can (paying from their own requisition).
@@ -181,8 +183,13 @@ With `n` online players, measured when each wave starts:
 | Player health multiplier `h` | `1 + 0.15 (n − 1)` |
 | Wave health multiplier `w` | `1 + 0.13 k + 0.014 k²`, where `k = wave − 1` |
 | Difficulty `d` | recruit 0.7, veteran 1.0, martyr 1.25 |
-| Normal enemy | count `round(base × c)`, health `base × h × w × d`, bounty `base / c` |
-| Boss | count unchanged, health `base × h × w × d × c^0.7`, bounty unchanged |
+| Income `m` | 1.25 (1 player), 1.12 (2), 1.0 (3+); co-op only |
+| Normal enemy | count `round(base × c)`, health `base × h × w × d`, bounty `base × m / c` |
+| Boss | count unchanged, health `base × h × w × d × c^0.7`, bounty `base × m` |
+
+Income per player is the same at every player count (bounty divides by `c`), but enemy health per player
+is `c × h / n`: 1.00 solo, about 0.86 to 0.91 for 2 to 4 players. That is why small games get `m`.
+Without it the bot won 13 of 24 solo games; with it 23 of 24 solo, 23 of 24 with two, 11 of 12 with four.
 
 Spawn gaps are divided by `c` for normal enemies, and enemies alternate between
 lanes when a map has two.

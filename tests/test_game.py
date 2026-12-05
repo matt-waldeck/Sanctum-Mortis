@@ -149,13 +149,38 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(C.wave_clear_bonus(1), 40)
         self.assertEqual(C.wave_clear_bonus(C.MAX_WAVES), 135)
         self.assertEqual(C.wave_clear_bonus(C.MAX_WAVES + 40), 135)
-        g = Game(["a"], seed=3, mode="endless")
+        g = Game(["a", "b", "c"], seed=3, mode="endless")  # three players: no small-game bonus
         g.wave, g.phase = 60, "wave"
         before = g.players["a"].req
         g.tick(0.1)
         self.assertEqual(g.players["a"].req - before, 135)
         g.add_player("late")
         self.assertEqual(g.players["late"].req, C.START_REQUISITION + 25 * C.MAX_WAVES)
+
+    def test_small_games_earn_a_little_extra(self):
+        self.assertEqual([C.income_multiplier(n) for n in (1, 2, 3, 6)], [1.25, 1.12, 1.0, 1.0])
+        # Wave-clear bonus.
+        for names, factor in ((["a"], 1.25), (["a", "b"], 1.12), (["a", "b", "c"], 1.0)):
+            g = Game(names, seed=3, mode="endless")
+            g.wave, g.phase = 5, "wave"
+            before = g.players["a"].req
+            g.tick(0.1)
+            self.assertAlmostEqual(g.players["a"].req - before, C.wave_clear_bonus(5) * factor)
+        # Bounties: income per player stays flat across player counts apart from the bonus.
+        totals = {}
+        for names in (["a"], ["a", "b"], ["a", "b", "c", "d"]):
+            g = Game(names, seed=3)
+            g._start_wave()
+            totals[len(names)] = sum(s[4] for s in g.spawns)
+        self.assertAlmostEqual(totals[2] / totals[1], 1.12 / 1.25, places=2)
+        self.assertAlmostEqual(totals[4] / totals[1], 1 / 1.25, places=2)
+
+    def test_pvp_gets_no_small_game_bonus(self):
+        g = Game(["a", "b"], seed=3, mode="pvp")
+        g.wave, g.phase = 5, "wave"
+        before = g.players["a"].req
+        g.tick(0.1)
+        self.assertAlmostEqual(g.players["a"].req - before, C.wave_clear_bonus(5))
 
     def test_tithe_shrine_pays_its_online_owner(self):
         g = Game(["ann", "bob"], seed=5)
