@@ -4,7 +4,7 @@ Read this first when picking the project up, whether you are a person or an AI
 assistant. [MANIFEST.md](MANIFEST.md) says what each file is. [README.md](../README.md)
 is for people running and playing the game.
 
-State described here: 1 December 2026, version 1.1.0 (see `CHANGELOG.md`).
+State described here: 7 December 2026, version 1.2.1 (see `CHANGELOG.md`).
 
 ---
 
@@ -57,7 +57,7 @@ The owner did not specify these. They are open to change.
   player's towers are removed, and every enemy or troop still heading for that citadel stands down; no gifts; no joining a running PvP battle (rejoining by name works); splash
   radius and chain length never grow; towers break down at wave start (`BREAKDOWN_CHANCE` 1%, `Game._wear`, own `rng` seeded from the map seed; broken towers do nothing; `repair` costs `REPAIR_FRACTION` 15% of price, always less than the loss from replacing); tower details and upgrades live in a popup (`#tower-pop`, `renderTowerPop`), not the sidebar; towers have a third upgrade track, range (key `R`, owner's `reach` rank, last entry of a
   tower in `state`, then `broken` 0/1); Obelisk has power and range, Tithe only power. Protocol 5.
-- Checked: 62 automated tests (map validity over 600 PvP maps, rules, upgrade tracks, a PvP network test); two-browser
+- Checked: 68 automated tests (map validity over 600 PvP maps, rules, upgrade tracks, a PvP network test); two-browser
   Playwright run (PvP start, tabs, building on own ground only, refusal elsewhere, upgrades by key, troops by click,
   no browser errors; script not kept); a co-op browser run (tabs hidden, no errors).
 - **Balance is bot-tuned only.** Co-op: the bot wins about 14 of 24 solo games on seeds 100-123 (16 of 24 before the upgrade split) and 6 of 6
@@ -69,7 +69,7 @@ The owner did not specify these. They are open to change.
 
 **Works, and was checked**
 
-- 62 automated tests pass (25 before PvP) (Python 3.12 in the assistant's sandbox; the owner's target is 3.13).
+- 68 automated tests pass (25 before PvP) (Python 3.12 in the assistant's sandbox; the owner's target is 3.13).
 - A one-off two-browser Playwright run covered login, room create and join,
   building, upgrading, targeting, chat, calling a wave, orbital strike, defeat
   screen, restart with a new map, and a 390 px wide layout. No browser errors.
@@ -425,7 +425,7 @@ No dependencies to run or to unit test.
 
 ```sh
 python -m server                               # http://localhost:8080
-python -m unittest discover -s tests -t .      # 62 tests, about 15 seconds
+python -m unittest discover -s tests -t .      # 68 tests, about 30 seconds
 python -m tests.balance                        # bot win rates, several minutes
 docker build -t sanctum-mortis . && docker run --rm -p 8080:8080 sanctum-mortis
 ```

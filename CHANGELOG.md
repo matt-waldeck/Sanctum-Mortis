@@ -1,7 +1,11 @@
 # Changelog
 
-## 1.2.0
+## 1.2.1
 
+- **Small-game income.** Co-op bounties and wave-clear bonuses are multiplied by 1.25 for a lone player and
+  1.12 for two (`content.SMALL_GAME_INCOME`; PvP and 3+ players unchanged). Income per player was already
+  equal at every player count, but a lone defender faces more enemy health per player and has no allies'
+  towers to lean on. Bots, seeds 100-123: solo 13 of 24 wins before, 23 of 24 after; two players 23 of 24.
 - **Fixes.** An expired burn no longer leaves its damage rate on the enemy, so a weak Pyre cannot re-ignite
   it at an old, stronger rate, and the fiercest flame keeps the kill credit. Plague Cantor healing now scales
   with the Cantor's own health (difficulty, player count and the PvP curve; before, PvP Cantors out-healed
@@ -11,10 +15,15 @@
   holding the wave open. The requisition readout no longer counts broken Tithe Shrines. The Docker workflow
   now runs the tests first. Bots, same seeds: win rates unchanged (solo 23 of 24, two players 23 of 24,
   four players 11 of 12).
-- **Small-game income.** Co-op bounties and wave-clear bonuses are multiplied by 1.25 for a lone player and
-  1.12 for two (`content.SMALL_GAME_INCOME`; PvP and 3+ players unchanged). Income per player was already
-  equal at every player count, but a lone defender faces more enemy health per player and has no allies'
-  towers to lean on. Bots, seeds 100-123: solo 13 of 24 wins before, 23 of 24 after; two players 23 of 24.
+- **Fuzz tests** (`tests/test_fuzz.py`). Random play in all three modes and 8,000 hostile protocol messages,
+  checked against the rules rather than outcomes. Verified by planting thirteen bugs in the server
+  (overspending, building on the road or on rival ground, stacked towers, surviving towers of a fallen
+  player, NaN strikes, negative lives, money created or stolen by a gift, a refused build that still
+  charges, and one of the fixes above undone). One turned out to be harmless (a finite strike off the map);
+  the other twelve are all caught by the suite, nine of them by the fuzzers. Planting them found a blind spot
+  (NaN strikes were almost never sent), which is now covered.
+
+## 1.2.0
 
 - **PvP mode.** The host can choose PvP (2 to 6 players, last citadel standing). Every player has a
   citadel of their own (100 health), all joined by one random road network. Two gates act as

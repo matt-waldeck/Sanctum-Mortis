@@ -105,6 +105,16 @@ class RuleTests(unittest.TestCase):
         run(self.g, C.STRIKE_DELAY + 0.1)
         self.assertGreater(self.g.players["ann"].kills, 0)
 
+    def test_a_big_leak_ends_the_battle_at_zero_lives_not_below(self):
+        g = Game(["a"], seed=3)
+        g.lives = 2
+        e = Enemy(g._new_id(), "husk", 0, C.ENEMIES["husk"], 1e9, 0)  # leaks 3
+        e.d = len(g.map["paths"][0]) - 1.5  # half a tile from the citadel
+        g.enemies.append(e)
+        g.tick(1.0)
+        self.assertEqual((g.phase, g.lives), ("lost", 0))
+        self.assertEqual(g.snapshot()["lives"], 0)
+
     def test_undefended_citadel_falls(self):
         g = play(seed=1, build=False, strikes=False)
         self.assertEqual((g.phase, g.lives), ("lost", 0))

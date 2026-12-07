@@ -34,6 +34,7 @@ sanctum-mortis/
 └── tests/
     ├── __init__.py
     ├── test_game.py
+    ├── test_fuzz.py
     ├── test_net.py
     ├── bot.py
     └── balance.py
@@ -95,8 +96,9 @@ All but the login screen were captured before the rename; none of them show the 
 | File | Image | Purpose |
 |---|---|---|
 | `__init__.py` | no | Marks the package. Empty. |
-| `test_game.py` | no | 8 tests: map determinism and lane integrity over 500 seeds; build rules; ownership and leaving; gifting; orbital strike; undefended defeat; every tower has an effect. |
-| `test_net.py` | no | 6 tests against a real server on a local port, with a minimal WebSocket client: static files and path traversal; name rules; shared battle, rejoin and new map; joining a finished battle; hostile input; ping. |
+| `test_game.py` | no | 53 tests: map determinism and lane integrity over 500 seeds, PvP map validity; build rules; ownership and leaving; gifting; orbital strike; defeat; scaling and the small-game income bonus; PvP troops, falls and wins; `RegressionTests` for each bug that was found and fixed. |
+| `test_fuzz.py` | no | 5 seeded tests, about 11 s: random co-op, endless and PvP games, and 8,000 hostile or random protocol messages through the lobby. They check rules rather than outcomes: no crash; no negative or non-finite requisition; no tower on the road, on a rival's ground or on another tower; a refused action changes nothing; gifts conserve money; every snapshot is strict JSON; the server only sends message types `app.js` knows. A failure names the mode, seed and step; `play_randomly(mode, seed)` replays it. One test plants damage to prove the checker can fail. |
+| `test_net.py` | no | 10 tests against a real server on a local port, with a minimal WebSocket client: static files and path traversal; name rules; shared battle, rejoin and new map; joining a finished battle; hostile input; ping. |
 | `bot.py` | no | Computer player used by tests and balancing: `play(seed, players, strikes, build, dt)`, `best_tile()`, `BUILD_ORDER`. |
 | `balance.py` | no | `python -m tests.balance`: veteran win rates for 1, 2, 4 and 6 players. |
 
