@@ -117,3 +117,20 @@ aside { width: 300px; overflow-y: auto; padding: 10px; background: var(--panel);
   #hud { gap: 14px; }
   #world-box { display: none; }
 }
+
+#tower-pop { position: absolute; z-index: 5; width: 250px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--brass);
+  border-radius: 6px; box-shadow: 0 6px 18px #000a; }
+#tower-pop h3 { margin: 0 0 2px; padding-right: 22px; }
+#tower-pop p { margin: 4px 0; }
+#tower-pop .close { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; line-height: 1; }
+#tower-pop .broken { color: #e0705a; font-weight: 600; }
+#tower-pop .repair { width: 100%; margin: 2px 0 6px; border-color: #9ac25a; color: #cfe8a8; }
+#tower-pop .repair:disabled { border-color: var(--edge); color: var(--muted); }
+#tower-pop [hidden] { display: none; }
+
+#gift-dialog { background: var(--panel); color: inherit; border: 1px solid var(--brass); border-radius: 6px; padding: 16px 20px; width: 300px; }
+#gift-dialog::backdrop { background: #000a; }
+#gift-dialog h3 { margin: 0 0 10px; }
+#gift-dialog label { display: block; margin-bottom: 4px; }
+#gift-dialog input { width: 100%; box-sizing: border-box; }
+#gift-dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }

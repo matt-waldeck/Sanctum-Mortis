@@ -2,15 +2,21 @@
 
 # Bump when the messages between client and server change in a way an old app.js
 # cannot cope with. The server sends it in `welcome`; the client warns on a mismatch.
-PROTOCOL = 4
+PROTOCOL = 5
 MAX_WAVES = 20
 MODES = ("campaign", "endless", "pvp")  # campaign wins at MAX_WAVES; endless only ends in defeat; pvp is last citadel standing
 MAX_PLAYERS = 6
 START_REQUISITION = 260
 START_LIVES = 20
 FIRST_BUILD_TIME = 30.0
-BUILD_TIME = 15.0
+BUILD_TIME = 15.0  # seconds between waves; see build_time() for the difficulty's share
+BUILD_TIME_BY_DIFFICULTY = {"recruit": 15.0, "veteran": 15.0, "martyr": 8.0}
 SELL_REFUND = 0.7
+# Wear: when a wave begins, each tower has this chance to break down. A broken tower does nothing until
+# its owner pays to repair it, a fraction of its purchase price. That is always cheaper than replacing it,
+# which loses the sell-back shortfall and any upgrades.
+BREAKDOWN_CHANCE = 0.01
+REPAIR_FRACTION = 0.15
 DIFFICULTIES = {"recruit": 0.7, "veteran": 1.0, "martyr": 1.25}  # enemy health factor
 RELIC_RANGE_BONUS = 1.25
 
@@ -53,7 +59,8 @@ def _tower(name, desc, cost, base, speed=("rate", "Fire rate"), power=("damage",
         tracks["power"] = _track(power[0], power[1], base[power[0]], cost, power_steps)
     if "range" in base:
         tracks["range"] = _track("range", "Range", base["range"], cost, RANGE_STEPS)
-    return {"name": name, "desc": desc, "cost": cost, "base": base, "tracks": tracks}
+    return {"name": name, "desc": desc, "cost": cost, "repair": max(1, round(cost * REPAIR_FRACTION)),
+            "base": base, "tracks": tracks}
 
 
 # Ranges and radii are in tiles. A tower with no "rate" never fires (obelisk, tithe); one with no
@@ -155,6 +162,11 @@ def troop_stats(kind, speed=0, power=0):
     return stats
 
 
+def build_time(difficulty):
+    """Seconds between waves. Martyr leaves less time to prepare."""
+    return BUILD_TIME_BY_DIFFICULTY.get(difficulty, BUILD_TIME)
+
+
 def pvp_wave_hp_multiplier(wave):
     """Fodder health growth in PvP: gentler than co-op, because the battle has no final wave."""
     n = wave - 1
@@ -215,6 +227,18 @@ def wave_spec(wave):
 def wave_clear_bonus(wave):
     """Requisition for every online player when a wave is cleared. Stops growing after MAX_WAVES."""
     return 35 + 5 * min(wave, MAX_WAVES)
+
+
+# Small co-op games earn a little extra from bounties and wave-clear bonuses. Bounties already shrink as
+# the enemy count grows with the player count, so income per player is flat, but a lone defender (or a pair)
+# faces more enemy health per player and gets no help from allies' towers. Bot-tuned: solo won 13 of 24
+# without it. Not used in PvP.
+SMALL_GAME_INCOME = {1: 1.25, 2: 1.12}
+
+
+def income_multiplier(players):
+    """Factor on co-op bounties and wave-clear bonuses for the number of online players."""
+    return SMALL_GAME_INCOME.get(players, 1.0)
 
 
 def wave_hp_multiplier(wave):

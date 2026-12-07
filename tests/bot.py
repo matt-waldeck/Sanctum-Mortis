@@ -52,6 +52,10 @@ def act(game, name, state, order=BUILD_ORDER):
     if game.pvp and not p.alive:
         return
     mine = [t for t in game.towers.values() if t.owner == name]
+    for t in mine:  # repairs come first: they are cheap
+        if t.broken and p.req >= C.TOWERS[t.kind]["repair"]:
+            game.repair(name, t.id)
+            return
     upgradable = [t for t in mine if any(C.upgrade_cost(C.TOWERS[t.kind], k, rank_of(t, k)) for k in ("speed", "power", "range"))]
     if len(mine) >= 6 and upgradable and (state["n"] % 2 or len(mine) >= (14 if game.pvp else 22)):
         t = min(upgradable, key=lambda t: (t.speed + t.power + t.reach, -coverage(game, t.x, t.y, t.range)))

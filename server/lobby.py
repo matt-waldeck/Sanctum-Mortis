@@ -228,6 +228,8 @@ class Lobby:
             game.build(s.name, _str(msg, "kind"), _int(msg, "x"), _int(msg, "y"))
         elif kind == "upgrade":
             game.upgrade(s.name, _int(msg, "id"), _str(msg, "track"))
+        elif kind == "repair":
+            game.repair(s.name, _int(msg, "id"))
         elif kind == "sell":
             game.sell(s.name, _int(msg, "id"))
         elif kind == "mode":
@@ -243,7 +245,7 @@ class Lobby:
         elif kind == "gift":
             to, amount = _str(msg, "to"), _int(msg, "amount")
             game.gift(s.name, to, amount)
-            room.system(f"{s.name} sent {amount} requisition to {to}.")
+            room.system(f"{s.name} sent {amount} requisition credits to {to}.")
         else:
             raise Rejected("Unknown command.")
 

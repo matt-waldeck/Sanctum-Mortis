@@ -1,5 +1,6 @@
 """Authoritative game simulation. No networking and no wall clock in here."""
 import math
+import random
 
 from . import content as C
 from . import mapgen
@@ -34,6 +35,7 @@ class Tower:
         self.power = 0
         self.reach = 0  # the "range" track
         self.invested = C.TOWERS[kind]["cost"]
+        self.broken = False  # worn out: does nothing until repaired
         self.cooldown = 0.0
         self.mode = "first"
         self.angle = 0.0
@@ -56,6 +58,8 @@ class Enemy:
         self.spec = spec          # stats: speed, armor, leak, heal...
         self.speed = spec["speed"]
         self.hp = self.max_hp = hp
+        # Healing per second grows with the healer's own health scaling (wave, difficulty, players, PvP).
+        self.heal = spec["heal"] * hp / spec["hp"] if "heal" in spec else 0.0
         self.bounty = bounty
         self.owner = owner        # name of the player who sent it; None for wave enemies
         self.owner_index = -1
@@ -82,6 +86,7 @@ class Game:
             raise ValueError(f"PvP needs {C.PVP_MIN_PLAYERS} to {C.MAX_PLAYERS} players.")
         self.difficulty = difficulty
         self.map = mapgen.generate(seed, map_options, players=len(names) if self.pvp else None)
+        self.rng = random.Random(self.map["seed"])  # breakdowns; same map seed, same luck
         self.players = {n: Player(n, i) for i, n in enumerate(names)}
         self.seats = list(self.players.values())  # by seat number
         self.towers = {}
@@ -96,6 +101,7 @@ class Game:
         self.countdown = C.FIRST_BUILD_TIME
         self.time = 0.0
         self.wave_time = 0.0
+        self.wave_players = None  # co-op: who was online when the wave began (None: every online player)
         self._next_id = 1
 
     # ---- helpers ----------------------------------------------------------
@@ -180,6 +186,8 @@ class Game:
         """Raise one of a tower's tracks: "speed" (fire rate), "power" (damage) or "range"."""
         p, t = self._active(name), self._tower(tid)
         self._may_command(p, t)
+        if t.broken:
+            raise Rejected("Repair it first.")
         if track not in ("speed", "power", "range"):
             raise Rejected("Unknown improvement.")
         if track not in C.TOWERS[t.kind]["tracks"]:
@@ -192,6 +200,16 @@ class Game:
         setattr(t, attr, getattr(t, attr) + 1)
         t.invested += cost
         t.refresh()
+
+    def repair(self, name, tid):
+        """Pay to bring a broken tower back into action."""
+        p, t = self._active(name), self._tower(tid)
+        self._may_command(p, t)
+        if not t.broken:
+            raise Rejected("That emplacement is not broken.")
+        self._pay(p, C.TOWERS[t.kind]["repair"])
+        t.broken = False
+        self.events.append(["fixed", t.id])
 
     def sell(self, name, tid):
         p, t = self._player(name), self._tower(tid)
@@ -283,9 +301,14 @@ class Game:
         self.wave += 1
         self.phase = "wave"
         self.wave_time = 0.0
+        self._wear()
         if self.pvp:
             return self._start_pvp_wave()
         count_mult, hp_mult = C.player_scaling(self.online_count())
+        income = C.income_multiplier(self.online_count())
+        # The wave is sized for the players here now, so only they earn its bounties. Someone who joins
+        # (or slips back in) after it began would be paid at rates meant for a smaller crowd.
+        self.wave_players = {p.name for p in self.players.values() if p.online}
         hp_mult *= C.wave_hp_multiplier(self.wave) * C.DIFFICULTIES[self.difficulty]
         lanes = len(self.map["paths"])
         t, n = 0.5, 0
@@ -293,15 +316,22 @@ class Game:
             spec = C.ENEMIES[kind]
             if spec.get("boss"):
                 # Bosses get tougher rather than more numerous.
-                number, hp, bounty = count, spec["hp"] * hp_mult * count_mult ** 0.7, spec["bounty"]
+                number, hp, bounty = count, spec["hp"] * hp_mult * count_mult ** 0.7, spec["bounty"] * income
             else:
                 number = round(count * count_mult)
-                hp, bounty = spec["hp"] * hp_mult, spec["bounty"] / count_mult
+                hp, bounty = spec["hp"] * hp_mult, spec["bounty"] * income / count_mult
             for _ in range(number):
                 self.spawns.append([t, kind, n % lanes, hp, bounty, None])
                 t += gap / (1.0 if spec.get("boss") else count_mult)
                 n += 1
             t += 1.5
+
+    def _wear(self):
+        """Each tower has a small chance to break down as a wave begins."""
+        for t in self.towers.values():
+            if not t.broken and self.rng.random() < C.BREAKDOWN_CHANCE:
+                t.broken = True
+                self.events.append(["broke", t.id, t.x, t.y, t.owner])
 
     def _start_pvp_wave(self):
         """Every living citadel gets its own wave, alternating between the two gates."""
@@ -350,7 +380,7 @@ class Game:
                 killer.kills += 1
         else:
             for p in self.players.values():
-                if p.online:
+                if p.online and (self.wave_players is None or p.name in self.wave_players):
                     p.req += e.bounty
             if owner in self.players:
                 self.players[owner].kills += 1
@@ -404,11 +434,14 @@ class Game:
             if self.wave >= C.MAX_WAVES and self.mode == "campaign":
                 self.phase = "won"
                 return
+            bonus = C.wave_clear_bonus(self.wave)
+            if not self.pvp:
+                bonus *= C.income_multiplier(self.online_count())
             for p in self.players.values():
                 if p.online and (p.alive or not self.pvp):
-                    p.req += C.wave_clear_bonus(self.wave)
+                    p.req += bonus
             self.phase = "build"
-            self.countdown = C.BUILD_TIME
+            self.countdown = C.build_time(self.difficulty)
             self.pending = [s for s in self.pending if s[1] == "strike"]
 
     def _collect_income(self, dt):
@@ -416,14 +449,14 @@ class Game:
         for t in self.towers.values():
             income = t.stats.get("income")
             owner = self.players.get(t.owner)
-            if income and owner and owner.online:
+            if income and owner and owner.online and not t.broken:
                 owner.req += income * dt
 
     def _update_slows(self):
         for e in self.enemies:
             e.slow = 0.0
         for t in self.towers.values():
-            if t.kind == "obelisk":
+            if t.kind == "obelisk" and not t.broken:
                 for e in self._area(t.x + 0.5, t.y + 0.5, t.range, t.owner):
                     slow = t.stats["slow"] * (0.4 if e.spec.get("boss") else 1.0)
                     e.slow = max(e.slow, slow)  # obelisks do not stack
@@ -433,6 +466,8 @@ class Game:
             if e.burn_time > 0:
                 e.burn_time -= dt
                 self._damage(e, e.burn_dps * dt, e.burn_owner, pierce=True)
+                if e.burn_time <= 0:  # burnt out: a later, weaker flame must not inherit the old rate
+                    e.burn_dps, e.burn_owner = 0.0, None
             if e.dead:
                 continue
             e.d += e.speed * (1.0 - e.slow) * dt
@@ -441,11 +476,11 @@ class Game:
                 e.dead = True
                 self._arrive(e)
         for healer in self.enemies:
-            if healer.dead or "heal" not in healer.spec:
+            if healer.dead or not healer.heal:
                 continue
-            amount = healer.spec["heal"] * C.wave_hp_multiplier(self.wave) * dt
+            amount = healer.heal * dt
             for e in self._area(healer.x, healer.y, healer.spec["heal_radius"]):
-                if e is not healer:
+                if e is not healer and e.owner == healer.owner:  # never a rival's troops
                     e.hp = min(e.max_hp, e.hp + amount)
 
     def _arrive(self, e):
@@ -476,6 +511,9 @@ class Game:
             for tid in [t.id for t in self.towers.values() if t.owner == p.name]:
                 del self.towers[tid]
             self.events.append(["fall", p.index])
+            for e in self.enemies:  # nothing left to attack there: do not hold the wave open for it
+                if e.target is p:
+                    e.dead = True
         alive = [p for p in self.seats if p.alive]
         if len(alive) <= 1:
             self.winner = (alive[0] if alive else last_standing).name
@@ -497,7 +535,7 @@ class Game:
 
     def _fire_towers(self, dt):
         for t in self.towers.values():
-            if "rate" not in t.stats:  # obelisks and tithe shrines never fire
+            if t.broken or "rate" not in t.stats:  # broken towers, obelisks and tithe shrines never fire
                 continue
             t.cooldown = max(0.0, t.cooldown - dt)
             if t.cooldown > 0:
@@ -519,8 +557,9 @@ class Game:
             elif t.kind == "pyre":
                 self.events.append(["flame", t.id, tx, ty])
                 for e in self._area(target.x, target.y, s["splash"], t.owner):
-                    e.burn_time, e.burn_owner = 2.0, t.owner
-                    e.burn_dps = max(e.burn_dps, s["damage"] * 0.5)
+                    e.burn_time = 2.0
+                    if s["damage"] * 0.5 >= e.burn_dps:  # the fiercest flame sets the rate and gets the credit
+                        e.burn_dps, e.burn_owner = s["damage"] * 0.5, t.owner
                     self._damage(e, s["damage"], t.owner, pierce=True)
             elif t.kind == "storm":
                 self._chain(t, target)
@@ -584,7 +623,7 @@ class Game:
             "enemies": [[e.id, e.kind, e.lane, round(e.d, 3), round(max(0.0, e.hp / e.max_hp), 3),
                          (1 if e.slow else 0) | (2 if e.burn_time > 0 else 0), e.owner_index]
                         for e in self.enemies],
-            "towers": [[t.id, t.kind, t.x, t.y, t.speed, t.power, t.owner, t.mode, round(t.angle, 2), t.invested, t.reach]
+            "towers": [[t.id, t.kind, t.x, t.y, t.speed, t.power, t.owner, t.mode, round(t.angle, 2), t.invested, t.reach, int(t.broken)]
                        for t in self.towers.values()],
             "players": [{"name": p.name, "req": int(p.req), "online": p.online,
                          "cd": round(p.strike_cd, 1), "kills": p.kills}

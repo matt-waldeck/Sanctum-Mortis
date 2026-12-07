@@ -34,6 +34,7 @@ sanctum-mortis/
 └── tests/
     ├── __init__.py
     ├── test_game.py
+    ├── test_fuzz.py
     ├── test_net.py
     ├── bot.py
     └── balance.py
@@ -46,7 +47,7 @@ sanctum-mortis/
 | `README.md` | no | How to run, play and deploy. |
 | `CHANGELOG.md` | no | What changed in each version. |
 | `LICENSE` | no | GNU GPL version 3. |
-| `.github/workflows/docker-publish.yml` | no | GitHub Action that builds and publishes the Docker image (on `main`, a nightly schedule and `v*.*.*` tags). |
+| `.github/workflows/docker-publish.yml` | no | GitHub Action that runs the tests, then builds and publishes the Docker image (on `main`, a nightly schedule and `v*.*.*` tags; pull requests run the tests and a build without publishing). |
 | `Dockerfile` | n/a | `python:3.13-slim`; copies `server/` and `static/`; makes `/app` readable; runs as user `sanctum`; port 8080; health check on `/healthz`; starts `python -m server`. |
 | `.dockerignore` | n/a | Excludes caches, `tests` and `.git` from the build context. |
 
@@ -76,7 +77,7 @@ All but the login screen were captured before the rename; none of them show the 
 |---|---|---|---|---|
 | `__init__.py` | yes | Marks the package and holds the version. | `__version__` | |
 | `__main__.py` | yes | Entry point. | `main()`: reads `HOST` and `PORT`, starts the server and housekeeping, logs the version, shuts down on SIGINT or SIGTERM. | `__init__`, `lobby`, `web` |
-| `content.py` | yes | All balance data. Edit here to tune. | Constants (players, lives, money, timers, strike, difficulties); `TOWERS` (base stats plus speed and power tracks), `TROOPS`, `ENEMIES`, `WAVES`, `PVP_*`; `tower_stats()`, `troop_stats()`, `upgrade_cost()`, `wave_hp_multiplier()`, `pvp_wave_hp_multiplier()`, `player_scaling()`. | none |
+| `content.py` | yes | All balance data. Edit here to tune. | Constants (players, lives, money, timers, strike, difficulties); `TOWERS` (base stats plus speed and power tracks), `TROOPS`, `ENEMIES`, `WAVES`, `PVP_*`; `tower_stats()`, `troop_stats()`, `upgrade_cost()`, `wave_hp_multiplier()`, `pvp_wave_hp_multiplier()`, `player_scaling()`, `income_multiplier()` (`SMALL_GAME_INCOME`). | none |
 | `mapgen.py` | yes | Random battlefields from a seed. | `generate(seed=None, options=None, players=None)` (players makes a PvP map: `_try_network`, `_finish_pvp`, `_claims`, `PVP_SPEC`), `clean_options`, `SIZES`, `OPTIONS`, `new_seed()`, tile characters, `BIOMES`, lattice walk (`_walk`, `_lanes`, `_branch`). | none |
 | `game.py` | yes | Authoritative simulation. No I/O, no clock. | `Game` (actions: `build`, `upgrade` (speed or power track), `sell`, `set_mode`, `gift`, `strike`, `call_wave`, `send_troop`, `upgrade_troop`, `add_player`; `tick(dt)`; `snapshot()`; `drain_events()`), `Player`, `Tower`, `Enemy`, `Rejected`. | `content`, `mapgen` |
 | `lobby.py` | yes | Names, rooms, protocol, real-time loop. | `Lobby` (`connect`, `disconnect`, `receive`, `_dispatch`, `_hello`, `housekeeping`), `Room` (`start`, `_run`, `broadcast`), `Session` (rate limit), `clean_name()`. | `content`, `game` |
@@ -95,8 +96,9 @@ All but the login screen were captured before the rename; none of them show the 
 | File | Image | Purpose |
 |---|---|---|
 | `__init__.py` | no | Marks the package. Empty. |
-| `test_game.py` | no | 8 tests: map determinism and lane integrity over 500 seeds; build rules; ownership and leaving; gifting; orbital strike; undefended defeat; every tower has an effect. |
-| `test_net.py` | no | 6 tests against a real server on a local port, with a minimal WebSocket client: static files and path traversal; name rules; shared battle, rejoin and new map; joining a finished battle; hostile input; ping. |
+| `test_game.py` | no | 53 tests: map determinism and lane integrity over 500 seeds, PvP map validity; build rules; ownership and leaving; gifting; orbital strike; defeat; scaling and the small-game income bonus; PvP troops, falls and wins; `RegressionTests` for each bug that was found and fixed. |
+| `test_fuzz.py` | no | 5 seeded tests, about 11 s: random co-op, endless and PvP games, and 8,000 hostile or random protocol messages through the lobby. They check rules rather than outcomes: no crash; no negative or non-finite requisition; no tower on the road, on a rival's ground or on another tower; a refused action changes nothing; gifts conserve money; every snapshot is strict JSON; the server only sends message types `app.js` knows. A failure names the mode, seed and step; `play_randomly(mode, seed)` replays it. One test plants damage to prove the checker can fail. |
+| `test_net.py` | no | 10 tests against a real server on a local port, with a minimal WebSocket client: static files and path traversal; name rules; shared battle, rejoin and new map; joining a finished battle; hostile input; ping. |
 | `bot.py` | no | Computer player used by tests and balancing: `play(seed, players, strikes, build, dt)`, `best_tile()`, `BUILD_ORDER`. |
 | `balance.py` | no | `python -m tests.balance`: veteran win rates for 1, 2, 4 and 6 players. |
 

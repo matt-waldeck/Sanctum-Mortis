@@ -2,7 +2,7 @@ import unittest
 
 from server import content as C
 from server import mapgen
-from server.game import Game, Rejected
+from server.game import Enemy, Game, Rejected
 
 from .bot import best_tile, play
 
@@ -105,6 +105,16 @@ class RuleTests(unittest.TestCase):
         run(self.g, C.STRIKE_DELAY + 0.1)
         self.assertGreater(self.g.players["ann"].kills, 0)
 
+    def test_a_big_leak_ends_the_battle_at_zero_lives_not_below(self):
+        g = Game(["a"], seed=3)
+        g.lives = 2
+        e = Enemy(g._new_id(), "husk", 0, C.ENEMIES["husk"], 1e9, 0)  # leaks 3
+        e.d = len(g.map["paths"][0]) - 1.5  # half a tile from the citadel
+        g.enemies.append(e)
+        g.tick(1.0)
+        self.assertEqual((g.phase, g.lives), ("lost", 0))
+        self.assertEqual(g.snapshot()["lives"], 0)
+
     def test_undefended_citadel_falls(self):
         g = play(seed=1, build=False, strikes=False)
         self.assertEqual((g.phase, g.lives), ("lost", 0))
@@ -149,13 +159,38 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(C.wave_clear_bonus(1), 40)
         self.assertEqual(C.wave_clear_bonus(C.MAX_WAVES), 135)
         self.assertEqual(C.wave_clear_bonus(C.MAX_WAVES + 40), 135)
-        g = Game(["a"], seed=3, mode="endless")
+        g = Game(["a", "b", "c"], seed=3, mode="endless")  # three players: no small-game bonus
         g.wave, g.phase = 60, "wave"
         before = g.players["a"].req
         g.tick(0.1)
         self.assertEqual(g.players["a"].req - before, 135)
         g.add_player("late")
         self.assertEqual(g.players["late"].req, C.START_REQUISITION + 25 * C.MAX_WAVES)
+
+    def test_small_games_earn_a_little_extra(self):
+        self.assertEqual([C.income_multiplier(n) for n in (1, 2, 3, 6)], [1.25, 1.12, 1.0, 1.0])
+        # Wave-clear bonus.
+        for names, factor in ((["a"], 1.25), (["a", "b"], 1.12), (["a", "b", "c"], 1.0)):
+            g = Game(names, seed=3, mode="endless")
+            g.wave, g.phase = 5, "wave"
+            before = g.players["a"].req
+            g.tick(0.1)
+            self.assertAlmostEqual(g.players["a"].req - before, C.wave_clear_bonus(5) * factor)
+        # Bounties: income per player stays flat across player counts apart from the bonus.
+        totals = {}
+        for names in (["a"], ["a", "b"], ["a", "b", "c", "d"]):
+            g = Game(names, seed=3)
+            g._start_wave()
+            totals[len(names)] = sum(s[4] for s in g.spawns)
+        self.assertAlmostEqual(totals[2] / totals[1], 1.12 / 1.25, places=2)
+        self.assertAlmostEqual(totals[4] / totals[1], 1 / 1.25, places=2)
+
+    def test_pvp_gets_no_small_game_bonus(self):
+        g = Game(["a", "b"], seed=3, mode="pvp")
+        g.wave, g.phase = 5, "wave"
+        before = g.players["a"].req
+        g.tick(0.1)
+        self.assertAlmostEqual(g.players["a"].req - before, C.wave_clear_bonus(5))
 
     def test_tithe_shrine_pays_its_online_owner(self):
         g = Game(["ann", "bob"], seed=5)
@@ -425,6 +460,92 @@ class PvpRuleTests(unittest.TestCase):
         self.assertTrue(g.players["p0"].online)
 
 
+class PacingTests(unittest.TestCase):
+    def test_martyr_gives_less_time_between_waves(self):
+        times = {}
+        for difficulty in C.DIFFICULTIES:
+            g = Game(["a"], seed=3, difficulty=difficulty)
+            g.call_wave("a")
+            g.enemies.clear(); g.spawns.clear()
+            g.tick(0.05)
+            self.assertEqual(g.phase, "build")
+            times[difficulty] = g.countdown
+        self.assertLess(times["martyr"], times["veteran"])
+        self.assertEqual(times["veteran"], times["recruit"])
+        self.assertAlmostEqual(times["martyr"], C.build_time("martyr"), places=1)
+
+
+class BreakdownTests(unittest.TestCase):
+    def setUp(self):
+        self.g = Game(["a", "b"], seed=3)
+        self.g.players["a"].req = 5000
+        self.t = self.g.build("a", "sentry", *best_tile(self.g, "sentry"))
+
+    def test_towers_can_break_as_a_wave_begins(self):
+        self.g.rng.random = lambda: 0.0  # the unluckiest roll
+        self.g.call_wave("a")
+        self.assertTrue(self.t.broken)
+        self.assertEqual(self.g.snapshot()["towers"][0][11], 1)
+        self.assertEqual([e[0] for e in self.g.drain_events() if e[0] == "broke"], ["broke"])
+
+    def test_the_chance_is_one_in_a_hundred(self):
+        broke = 0
+        for seed in range(40):
+            g = Game(["a"], seed=seed)
+            g.players["a"].req = 10 ** 6
+            for _ in range(25):
+                g.build("a", "sentry", *best_tile(g, "sentry"))
+            g.call_wave("a")
+            broke += sum(t.broken for t in g.towers.values())
+        self.assertTrue(3 <= broke <= 20, broke)  # 1000 rolls at 1%
+
+    def test_a_broken_tower_does_nothing(self):
+        self.t.broken = True
+        for kind in ("obelisk", "tithe"):
+            self.g.build("a", kind, *best_tile(self.g, kind)).broken = True
+        before = self.g.players["a"].req
+        self.g._collect_income(10)
+        self.assertEqual(self.g.players["a"].req, before)  # a broken shrine pays nothing
+        self.g.call_wave("a")
+        run(self.g, 40)
+        self.assertEqual(self.g.players["a"].kills, 0)
+        self.assertTrue(all(e.slow == 0 for e in self.g.enemies))
+        with self.assertRaises(Rejected):
+            self.g.upgrade("a", self.t.id, "power")
+
+    def test_repair_costs_a_fraction_and_beats_replacing(self):
+        d = C.TOWERS["sentry"]
+        self.assertEqual(d["repair"], round(d["cost"] * C.REPAIR_FRACTION))
+        for kind, spec in C.TOWERS.items():
+            replace_loss = spec["cost"] - int(spec["cost"] * C.SELL_REFUND)  # even a brand new tower loses this
+            self.assertLess(spec["repair"], replace_loss, kind)
+        self.t.broken = True
+        before = self.g.players["a"].req
+        self.g.repair("a", self.t.id)
+        self.assertFalse(self.t.broken)
+        self.assertEqual(self.g.players["a"].req, before - d["repair"])
+        with self.assertRaises(Rejected):
+            self.g.repair("a", self.t.id)  # not broken any more
+
+    def test_repair_keeps_upgrades_and_follows_ownership_rules(self):
+        self.g.upgrade("a", self.t.id, "power")
+        self.t.broken = True
+        self.g.players["b"].req = 500
+        self.g.players["a"].online = True
+        with self.assertRaises(Rejected):
+            self.g.repair("b", self.t.id)  # a is present, so b may not touch it
+        self.g.players["a"].online = False
+        self.g.repair("b", self.t.id)  # an absent owner's tower can be kept going by an ally
+        self.assertEqual(self.t.power, 1)
+        pv = pvp(2)
+        pv.players["p0"].req = pv.players["p1"].req = 500
+        pt = pv.build("p0", "sentry", *spot(pv, "p0"))
+        pt.broken = True
+        pv.players["p0"].online = False
+        with self.assertRaises(Rejected):
+            pv.repair("p1", pt.id)  # never a rival's
+
+
 class UpgradeTrackTests(unittest.TestCase):
     def test_tower_tracks_are_independent(self):
         g = Game(["a"], seed=3)
@@ -523,6 +644,146 @@ class UpgradeTrackTests(unittest.TestCase):
             g.upgrade_troop("p0", "zealot", "speed")
         with self.assertRaises(Rejected):
             g.upgrade_troop("p0", "zealot", "armour")
+
+
+class RegressionTests(unittest.TestCase):
+    """Bugs that were found and fixed; each test fails on the old behaviour."""
+
+    @staticmethod
+    def pyre_with_dummy(names=("a",)):
+        """A co-op game, a pyre, and a motionless enemy with enormous health that can be moved in and out of range."""
+        g = Game(list(names), seed=1)
+        t = g.build(names[0], "pyre", *best_tile(g, "pyre"))
+        e = Enemy(g._new_id(), "husk", 0, C.ENEMIES["husk"], 1e9, 0)
+        e.speed = 0.0
+        g.enemies.append(e)
+        path = g.map["paths"][0]
+        near = min(range(len(path) - 1), key=lambda i: (path[i][0] - t.x) ** 2 + (path[i][1] - t.y) ** 2)
+        far = len(path) - 2 if near < len(path) // 2 else 0
+
+        def put(d):
+            e.d = float(d)
+            g._place(e)
+        return g, t, e, put, near, far
+
+    def test_a_burn_that_ran_out_leaves_no_rate_behind(self):
+        g, t, e, put, near, far = self.pyre_with_dummy()
+        t.power = C.MAX_RANK
+        t.refresh()
+        put(near)
+        g.tick(0.05)
+        strong = C.tower_stats("pyre", power=C.MAX_RANK)["damage"] * 0.5
+        self.assertEqual(e.burn_dps, strong)
+        put(far)  # out of reach: the burn runs its two seconds and goes out
+        run(g, 3)
+        self.assertEqual((e.burn_dps, e.burn_owner), (0.0, None))
+        t.power = 0
+        t.refresh()
+        t.cooldown = 0.0
+        put(near)  # set alight again, this time by a rank-0 pyre
+        g.tick(0.05)
+        self.assertEqual(e.burn_dps, C.tower_stats("pyre")["damage"] * 0.5)
+
+    def test_the_fiercest_flame_keeps_the_credit_while_it_burns(self):
+        g, t, e, put, near, far = self.pyre_with_dummy(("a", "b"))
+        t.power = C.MAX_RANK
+        t.refresh()
+        put(near)
+        g.tick(0.05)
+        self.assertEqual(e.burn_owner, "a")
+        t.owner, t.power, t.cooldown = "b", 0, 0.0  # a weaker pyre of someone else touches it
+        t.refresh()
+        g.tick(0.05)
+        self.assertEqual(e.burn_owner, "a")
+        self.assertEqual(e.burn_dps, C.tower_stats("pyre", power=C.MAX_RANK)["damage"] * 0.5)
+
+    def test_healing_scales_with_the_healers_own_health(self):
+        for mode in ("campaign", "pvp"):
+            for difficulty in C.DIFFICULTIES:
+                g = Game(["a", "b"], seed=4, mode=mode, difficulty=difficulty)
+                g.wave = 6  # wave 7 has the Plague Cantors
+                g._start_wave()
+                while g.spawns:
+                    g.tick(0.5)
+                cantors = [e for e in g.enemies if e.kind == "choir"]
+                self.assertTrue(cantors, (mode, difficulty))
+                for e in cantors:
+                    self.assertAlmostEqual(e.heal / e.max_hp, C.ENEMIES["choir"]["heal"] / C.ENEMIES["choir"]["hp"])
+
+    def test_a_cantor_heals_its_own_side_and_never_a_rivals_troops(self):
+        g = Game(["a", "b", "c"], seed=5, mode="pvp")
+        route = g.map["routes"]["gate"][0][1]
+        cantor = Enemy(g._new_id(), "choir", route, C.ENEMIES["choir"], 160, 0, target=g.players["b"])
+        friend = Enemy(g._new_id(), "cultist", route, C.ENEMIES["cultist"], 45, 0, target=g.players["b"])
+        g.players["a"].req = 1000
+        troop = g.send_troop("a", "conscript", "b")
+        for e in (cantor, friend, troop):
+            e.lane, e.d = route, 10.0
+            g._place(e)
+        g.enemies += [cantor, friend]
+        friend.hp = troop.hp = 10
+        g._move_enemies(1.0)
+        self.assertGreater(friend.hp, 10)
+        self.assertEqual(troop.hp, 10)
+
+    def test_only_players_present_when_a_wave_began_earn_its_bounties(self):
+        g = Game(["a", "b", "c", "d"], seed=2)
+        for name in ("b", "c", "d"):
+            g.players[name].online = False
+        g._start_wave()  # sized for one defender
+        for name in ("c", "d"):
+            g.players[name].online = True  # slipped back in after it started
+        g.players["b"].online = True
+        before = {n: p.req for n, p in g.players.items()}
+        e = Enemy(g._new_id(), "cultist", 0, C.ENEMIES["cultist"], 1.0, 6.0)
+        g.enemies.append(e)
+        g._place(e)
+        g._damage(e, 99, "a")
+        self.assertEqual({n: p.req - before[n] for n, p in g.players.items()},
+                         {"a": 6.0, "b": 0, "c": 0, "d": 0})
+
+    def test_leaving_and_returning_mid_wave_keeps_your_share_but_latecomers_wait(self):
+        g = Game(["a", "b"], seed=2)
+        g._start_wave()
+        g.players["b"].online = False
+        g.players["b"].online = True  # was there at the start, so still counts
+        g.add_player("late")
+        before = {n: p.req for n, p in g.players.items()}
+        e = Enemy(g._new_id(), "cultist", 0, C.ENEMIES["cultist"], 1.0, 4.0)
+        g.enemies.append(e)
+        g._place(e)
+        g._damage(e, 99, "a")
+        self.assertEqual({n: p.req - before[n] for n, p in g.players.items()}, {"a": 4.0, "b": 4.0, "late": 0})
+        # The next wave counts everyone who is there, the latecomer included.
+        g.wave_players = None
+        g.phase = "build"
+        g._start_wave()
+        self.assertEqual(g.wave_players, {"a", "b", "late"})
+
+    def test_attackers_stand_down_when_their_citadel_falls(self):
+        g = Game(["a", "b", "c"], seed=5, mode="pvp")
+        g._start_wave()
+        while g.spawns:
+            g.tick(0.5)
+        self.assertTrue(any(e.target is g.players["c"] for e in g.enemies))
+        g.players["c"].lives = 0
+        g._check_falls()
+        g.enemies = [e for e in g.enemies if not e.dead]
+        self.assertFalse(any(e.target is g.players["c"] for e in g.enemies))
+        self.assertTrue(any(e.target is g.players["a"] for e in g.enemies))  # everyone else's attackers carry on
+
+    def test_a_wave_can_end_after_a_citadel_falls(self):
+        g = Game(["a", "b", "c"], seed=5, mode="pvp")
+        g._start_wave()
+        while g.spawns:
+            g.tick(0.5)
+        g.players["c"].lives = 0
+        g.tick(0.05)
+        for e in g.enemies:
+            if e.target is not g.players["c"]:
+                g._damage(e, e.hp + 1, "a")  # the defenders kill everything that is not aimed at the dead citadel
+        g.tick(0.05)
+        self.assertEqual(g.phase, "build")  # ...and that is enough to end the wave
 
 
 if __name__ == "__main__":

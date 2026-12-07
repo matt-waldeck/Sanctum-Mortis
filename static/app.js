@@ -9,7 +9,7 @@ const BIOMES = {
   rust:   { ground: "#47281c", speck: "#5e3826", path: "#8a6440", edge: "#2b160f", rock: "#8e5a3c", label: "Rust desert" },
   blight: { ground: "#2b3524", speck: "#3d4a2f", path: "#5f5a3c", edge: "#171e13", rock: "#6c7a4a", label: "Blight marsh" },
 };
-const PROTOCOL = 4; // must match content.PROTOCOL on the server
+const PROTOCOL = 5; // must match content.PROTOCOL on the server
 const SIZE_LABELS = { small: "Small", medium: "Medium", large: "Large" };
 const MODES = { first: "Nearest the citadel", last: "Furthest back", strong: "Toughest" };
 
@@ -192,7 +192,8 @@ function updateHud() {
   refreshWorldInfo();
   $("lives").textContent = isPvp() ? (p.alive ? `${p.hp}/${content.pvpHealth}` : "Fallen") : snap.lives;
   $("wave").textContent = snap.mode === "campaign" ? `${snap.wave}/${content.maxWaves}` : snap.wave;
-  const income = snap.towers.reduce((sum, t) => t[6] === myName ? sum + (towerStats(t[1], t[4], t[5], t[10]).income || 0) : sum, 0);
+  // A broken shrine pays nothing until it is repaired (t[11] is its broken flag).
+  const income = snap.towers.reduce((sum, t) => t[6] === myName && !t[11] ? sum + (towerStats(t[1], t[4], t[5], t[10]).income || 0) : sum, 0);
   $("req").textContent = income ? `${p.req} (+${+income.toFixed(2)}/s)` : p.req;
   const call = $("call");
   const building = snap.phase === "build";
@@ -210,13 +211,13 @@ function updateHud() {
 }
 const fmt = (v, stat) => stat === "slow" ? `${Math.round(v * 100)}%` : `${+(+v).toFixed(2)}`;
 // One upgrade button for a track (a tower's or a troop type's), or null if there is no such track.
-function trackRow(d, track, rank, base, p, hint, run) {
+function trackRow(d, track, rank, base, p, hint, run, locked = false) {
   const t = d.tracks[track];
   if (!t) return null;
   const next = t.steps[rank], now = fmt(rankedStat(t, base, rank), t.stat);
   if (!next) return el("button", { textContent: `${t.label} ${now}: fully upgraded`, disabled: true });
   return el("button", { textContent: `${t.label} ${now} \u2192 ${fmt(next.value, t.stat)}  (${next.cost})  [${hint}]`,
-    disabled: p.req < next.cost, onclick: run });
+    disabled: locked || p.req < next.cost, onclick: run });
 }
 const affordable = (d, ranks, p) => ["speed", "power", "range"].map((k, i) => !!(d.tracks[k] && d.tracks[k].steps[ranks[i]] && p.req >= d.tracks[k].steps[ranks[i]].cost));
 
@@ -238,6 +239,7 @@ function renderSelected() {
   const t = selectedId !== null && towerById(selectedId);
   if (!t) {
     if (selectedId !== null) selectedId = null;
+    $("tower-pop").hidden = true; changed("pop", null);
     if (troopKind && tab === "troops") return renderTroopBox(box, p);
     const kind = buildKind;
     if (changed("sel", ["build", kind])) {
@@ -250,26 +252,51 @@ function renderSelected() {
     }
     return;
   }
-  const [id, kind, x, y, speed, power, owner, mode, , invested, reach = 0] = t;
-  const d = content.towers[kind];
+  if (changed("sel", ["tower"])) box.replaceChildren(); // a selected tower is shown in its own popup
+  renderTowerPop(t, p);
+}
+// The popup beside a selected tower: current stats, repair, upgrades, targeting and dismantling.
+function renderTowerPop(t, p) {
+  const [id, kind, x, y, speed, power, owner, mode, , invested, reach = 0, broken = 0] = t;
+  const d = content.towers[kind], pop = $("tower-pop");
   const ownerOnline = snap.players.some(q => q.name === owner && q.online);
   const command = owner === myName || (!isPvp() && !ownerOnline);
-  if (!changed("sel", [id, speed, power, mode, owner, command, reach, affordable(d, [speed, power, reach], p)])) return;
-  const relic = map.tiles[y][x] === "*";
-  const s = towerStats(kind, speed, power, reach);
-  const stack = el("div", { className: "stack" });
-  if (command) {
-    stack.append(...[trackRow(d, "speed", speed, d.base[d.tracks.speed && d.tracks.speed.stat], p, "S", () => upgradeTrack("speed")),
-      trackRow(d, "power", power, d.base[d.tracks.power && d.tracks.power.stat], p, "P", () => upgradeTrack("power")),
-      trackRow(d, "range", reach, d.base.range, p, "R", () => upgradeTrack("range"))].filter(Boolean));
+  if (changed("pop", [id, speed, power, reach, mode, owner, command, broken, p.req >= d.repair, affordable(d, [speed, power, reach], p)])) {
+    const relic = map.tiles[y][x] === "*";
+    const stack = el("div", { className: "stack" });
+    if (command) {
+      stack.append(...[trackRow(d, "speed", speed, d.base[d.tracks.speed && d.tracks.speed.stat], p, "S", () => upgradeTrack("speed"), !!broken),
+        trackRow(d, "power", power, d.base[d.tracks.power && d.tracks.power.stat], p, "P", () => upgradeTrack("power"), !!broken),
+        trackRow(d, "range", reach, d.base.range, p, "R", () => upgradeTrack("range"), !!broken)].filter(Boolean));
+    }
+    const row = el("div", { className: "row" });
+    if (command && d.base.rate) row.append(el("button", { textContent: `Target: ${MODES[mode]} (T)`, onclick: cycleMode }));
+    if (owner === myName) row.append(el("button", { textContent: `Dismantle +${Math.floor(invested * content.sellRefund)} (X)`, onclick: sell }));
+    const parts = [
+      el("button", { className: "close", textContent: "\u00d7", title: "Close (Esc)", onclick: cancel }),
+      el("h3", { textContent: d.name }),
+      el("p", { className: "muted", textContent: `Held by ${owner}${relic ? ". Hallowed ground: +25% range" : ""}` })];
+    if (broken) {
+      parts.push(el("p", { className: "broken", textContent: "Broken down. It does nothing until repaired." }));
+      if (command) parts.push(el("button", { className: "repair", textContent: `Repair (${d.repair}) [F]`, disabled: p.req < d.repair,
+        onclick: () => send({ t: "repair", id: selectedId }) }));
+    }
+    parts.push(el("p", { textContent: statLine(towerStats(kind, speed, power, reach)) }), stack, row);
+    pop.replaceChildren(...parts);
   }
-  const row = el("div", { className: "row" });
-  if (command && d.base.rate) row.append(el("button", { textContent: `Target: ${MODES[mode]} (T)`, onclick: cycleMode }));
-  if (owner === myName) row.append(el("button", { textContent: `Dismantle +${Math.floor(invested * content.sellRefund)} (X)`, onclick: sell }));
-  box.replaceChildren(
-    el("h3", { textContent: d.name }),
-    el("p", { className: "muted", textContent: `Held by ${owner}${relic ? ". Hallowed ground: +25% range" : ""}` }),
-    el("p", { textContent: statLine(s) }), stack, row);
+  pop.hidden = false;
+  positionPop(t);
+}
+// Put the popup beside the tower, on whichever side has room, and keep it inside the field.
+function positionPop(t) {
+  const pop = $("tower-pop"), field = $("field");
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  const cx = canvas.offsetLeft + (t[2] + 0.5) / map.w * canvas.offsetWidth;
+  const cy = canvas.offsetTop + (t[3] + 0.5) / map.h * canvas.offsetHeight, gap = tile * 0.9;
+  let left = cx + gap;
+  if (left + w > field.clientWidth - 4) left = cx - gap - w;
+  pop.style.left = `${Math.max(4, left)}px`;
+  pop.style.top = `${Math.max(4, Math.min(field.clientHeight - h - 4, cy - h / 2))}px`;
 }
 function statLine(s) {
   const out = [];
@@ -283,7 +310,7 @@ function statLine(s) {
 function renderAllies() {
   const p = me(), pvp = isPvp();
   const view = snap.players.map(q => [q.name, q.req, q.online, q.kills, q.hp, q.alive, q.landed]);
-  if (!changed("allies", [view, p.req >= 50])) return;
+  if (!changed("allies", [view, p.req >= 1])) return;
   $("allies").replaceChildren(...snap.players.map(q => {
     const mark = el("i"); mark.style.background = colourOf(q.name);
     if (pvp) {
@@ -297,8 +324,8 @@ function renderAllies() {
       el("span", { textContent: q.name + (q.online ? "" : " (away)") }),
       el("small", { textContent: `${q.req} req, ${q.kills} kills` }));
     if (q.name !== myName && q.online)
-      row.append(el("button", { textContent: "+50", title: `Send 50 requisition to ${q.name}`, disabled: p.req < 50,
-        onclick: () => send({ t: "gift", to: q.name, amount: 50 }) }));
+      row.append(el("button", { textContent: "Send\u2026", title: `Send requisition credits to ${q.name}`, disabled: p.req < 1,
+        onclick: () => openGift(q.name) }));
     return row;
   }));
 }
@@ -406,6 +433,26 @@ for (const b of document.querySelectorAll(".leave")) b.onclick = () => send({ t:
 $("call").onclick = () => send({ t: "call" });
 $("strike").onclick = toggleStrike;
 $("reload").onclick = () => location.reload();
+// Sending requisition credits to an ally: a small dialog to type the amount.
+let giftTo = null;
+function openGift(name) {
+  const credits = Math.floor(me().req);
+  giftTo = name;
+  $("gift-title").textContent = `Send credits to ${name}`;
+  $("gift-note").textContent = `You have ${credits} credits.`;
+  $("gift-amount").value = Math.min(50, credits);
+  $("gift-dialog").showModal();
+  $("gift-amount").select();
+}
+$("gift-form").onsubmit = e => {
+  e.preventDefault();
+  const amount = Math.floor(+$("gift-amount").value), credits = Math.floor(me().req);
+  if (!(amount >= 1)) { $("gift-note").textContent = "Enter a whole number of credits, at least 1."; return; }
+  if (amount > credits) { $("gift-note").textContent = `You only have ${credits} credits.`; return; }
+  send({ t: "gift", to: giftTo, amount });
+  $("gift-dialog").close();
+};
+$("gift-cancel").onclick = () => $("gift-dialog").close();
 $("chat-form").onsubmit = e => {
   e.preventDefault();
   const text = $("chat-input").value.trim();
@@ -415,7 +462,8 @@ $("chat-form").onsubmit = e => {
 };
 document.addEventListener("keydown", e => {
   shiftDown = e.shiftKey;
-  if (/INPUT|SELECT/.test(e.target.tagName) || $("game").hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/INPUT|SELECT/.test(e.target.tagName) || $("game").hidden || e.ctrlKey || e.metaKey || e.altKey
+      || document.querySelector("dialog[open]")) return;
   const k = e.key.toLowerCase(), digit = /^Digit([1-9])$/.exec(e.code);
   if (e.code === "Backquote") { e.preventDefault(); setTab(tab === "troops" ? "towers" : "troops"); }
   else if (digit) {
@@ -427,11 +475,13 @@ document.addEventListener("keydown", e => {
   else if (k === "s") upgradeTrack("speed");
   else if (k === "r") upgradeTrack("range");
   else if (k === "x") sell();
+  else if (k === "f" && selectedId !== null) send({ t: "repair", id: selectedId });
   else if (k === "t") cycleMode();
   else if (k === "q") toggleStrike();
   else if (k === " ") { e.preventDefault(); send({ t: "call" }); }
-  else if (k === "enter" && e.target.tagName !== "BUTTON") $("chat-input").focus();
+  else if (k === "enter") { e.preventDefault(); $("chat-input").focus(); } // even with a button focused after a click
 });
+$("chat-input").addEventListener("keydown", e => { if (e.key === "Escape") { $("chat-input").value = ""; $("chat-input").blur(); } });
 document.addEventListener("keyup", e => { shiftDown = e.shiftKey; });
 
 // ---------------------------------------------------------------- canvas input
@@ -607,7 +657,18 @@ function drawCitadel(g, x, y, colour = "#c29b52") {
   g.lineTo(x + 0.24, y + 0.9); g.lineTo(x - 0.24, y + 0.9); g.fill();
 }
 
-function drawTower(g, kind, x, y, ranks, angle, colour, time) {
+function drawTower(g, kind, x, y, ranks, angle, colour, time, broken = false) {
+  if (!broken) return drawTowerBody(g, kind, x, y, ranks, angle, colour, time);
+  g.save(); g.globalAlpha = 0.45;
+  drawTowerBody(g, kind, x, y, ranks, angle, colour, time);
+  g.restore();
+  line(g, x - 0.3, y - 0.3, x + 0.3, y + 0.3, "#d0402a", 0.08); line(g, x + 0.3, y - 0.3, x - 0.3, y + 0.3, "#d0402a", 0.08);
+  for (let i = 0; i < 3; i++) { // smoke
+    const k = (time * 0.6 + i / 3) % 1;
+    disc(g, x + Math.sin(time * 2 + i * 2) * 0.1, y - 0.2 - k * 0.7, 0.07 + k * 0.1, `rgba(95,95,95,${0.6 * (1 - k)})`);
+  }
+}
+function drawTowerBody(g, kind, x, y, ranks, angle, colour, time) {
   g.save(); g.translate(x, y); g.lineCap = "round";
   poly(g, [[-0.28, -0.46], [0.28, -0.46], [0.46, -0.28], [0.46, 0.28], [0.28, 0.46], [-0.28, 0.46], [-0.46, 0.28], [-0.46, -0.28]],
     "#2c2925", colour, 0.08);
@@ -797,6 +858,14 @@ function addEffect(ev, now) {
     });
   } else if (type === "leak") {
     flash = now;
+  } else if (type === "broke") {
+    const [, id, x, y, owner] = ev, t = towerById(id);
+    add(900, (g, k) => { g.globalAlpha = 1 - k; disc(g, x + 0.5, y + 0.5, 0.3 + k * 0.9, null, "#d0402a", 0.07); });
+    if (!isPvp() || owner === myName)
+      addChat(null, `${owner === myName ? "Your" : owner + "'s"} ${t ? content.towers[t[1]].name : "tower"} has broken down.`);
+  } else if (type === "fixed") {
+    const t = towerById(ev[1]);
+    if (t) add(700, (g, k) => { g.globalAlpha = 1 - k; disc(g, t[2] + 0.5, t[3] + 0.5, 0.3 + k * 0.8, null, "#9ac25a", 0.07); });
   } else if (type === "hit" && map.citadels) { // a troop or a leaked enemy reaches a citadel
     const [, i, dmg] = ev, c = map.citadels[i];
     add(900, (g, k) => {
@@ -853,8 +922,8 @@ function frame(now) {
     const [, kind, x, y, sp, pw, , , , , rc] = selected, s = towerStats(kind, sp, pw, rc);
     if (s.range) rangeCircle(g, x + 0.5, y + 0.5, s.range * (map.tiles[y][x] === "*" ? content.relicBonus : 1), s.min_range, true);
   }
-  for (const [, kind, x, y, sp, pw, owner, , angle, , rc] of snap.towers)
-    drawTower(g, kind, x + 0.5, y + 0.5, [sp, pw, rc], angle, colourOf(owner), time);
+  for (const [, kind, x, y, sp, pw, owner, , angle, , rc, bk] of snap.towers)
+    drawTower(g, kind, x + 0.5, y + 0.5, [sp, pw, rc], angle, colourOf(owner), time, !!bk);
   if (map.citadels) map.citadels.forEach(([cx, cy], i) => drawLiveCitadel(g, cx, cy, i, time));
 
   const alpha = Math.min(1, (now - snapAt) / snapGap), bars = [];

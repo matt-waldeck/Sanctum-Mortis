@@ -4,7 +4,7 @@ Read this first when picking the project up, whether you are a person or an AI
 assistant. [MANIFEST.md](MANIFEST.md) says what each file is. [README.md](../README.md)
 is for people running and playing the game.
 
-State described here: 1 December 2026, version 1.1.0 (see `CHANGELOG.md`).
+State described here: 7 December 2026, version 1.2.1 (see `CHANGELOG.md`).
 
 ---
 
@@ -54,10 +54,10 @@ The owner did not specify these. They are open to change.
   every route (gate to citadel, citadel to citadel) is a precomputed entry in `map["paths"]` and a unit is a normal `Enemy`
   on that lane; each living citadel gets its own solo-sized wave (0.8x count, 0.7x health, gentler growth) split
   across both gates; killer takes the bounty; no friendly fire; troops do not hold a wave open; an eliminated
-  player's towers are removed; no gifts; no joining a running PvP battle (rejoining by name works); splash
-  radius and chain length never grow; towers have a third upgrade track, range (key `R`, owner's `reach` rank, last entry of a
-  tower in `state`); Obelisk has power and range, Tithe only power. Protocol 4.
-- Checked: 46 automated tests (map validity over 600 PvP maps, rules, upgrade tracks, a PvP network test); two-browser
+  player's towers are removed, and every enemy or troop still heading for that citadel stands down; no gifts; no joining a running PvP battle (rejoining by name works); splash
+  radius and chain length never grow; towers break down at wave start (`BREAKDOWN_CHANCE` 1%, `Game._wear`, own `rng` seeded from the map seed; broken towers do nothing; `repair` costs `REPAIR_FRACTION` 15% of price, always less than the loss from replacing); tower details and upgrades live in a popup (`#tower-pop`, `renderTowerPop`), not the sidebar; towers have a third upgrade track, range (key `R`, owner's `reach` rank, last entry of a
+  tower in `state`, then `broken` 0/1); Obelisk has power and range, Tithe only power. Protocol 5.
+- Checked: 68 automated tests (map validity over 600 PvP maps, rules, upgrade tracks, a PvP network test); two-browser
   Playwright run (PvP start, tabs, building on own ground only, refusal elsewhere, upgrades by key, troops by click,
   no browser errors; script not kept); a co-op browser run (tabs hidden, no errors).
 - **Balance is bot-tuned only.** Co-op: the bot wins about 14 of 24 solo games on seeds 100-123 (16 of 24 before the upgrade split) and 6 of 6
@@ -69,7 +69,7 @@ The owner did not specify these. They are open to change.
 
 **Works, and was checked**
 
-- 46 automated tests pass (25 before PvP) (Python 3.12 in the assistant's sandbox; the owner's target is 3.13).
+- 68 automated tests pass (25 before PvP) (Python 3.12 in the assistant's sandbox; the owner's target is 3.13).
 - A one-off two-browser Playwright run covered login, room create and join,
   building, upgrading, targeting, chat, calling a wave, orbital strike, defeat
   screen, restart with a new map, and a 390 px wide layout. No browser errors.
@@ -148,7 +148,7 @@ There is no database, so a single container cannot be scaled horizontally.
 
 `phase` is `build`, `wave`, `won` or `lost`.
 
-- Starts in `build` with 30 s; later build phases are 15 s.
+- Starts in `build` with 30 s; later build phases are 15 s (8 s on Martyr: `content.build_time()`).
 - Any player may call the wave early. Every online player gets 1 requisition per
   whole second skipped.
 - A wave ends when everything has spawned and died or leaked. Each online player
@@ -162,7 +162,12 @@ There is no database, so a single container cannot be scaled horizontally.
 ### Economy and ownership
 
 - Start: 260 requisition each, 20 shared lives.
-- Every online player receives the bounty of every kill, whoever landed it.
+- In co-op every player who was online when the wave began (and is online now) receives the bounty of every
+  kill, whoever landed it (`Game.wave_players`, set in `_start_wave`): a wave is sized for the players there
+  when it starts, so someone who slips back in after it began, or joins late, earns from the next wave on.
+  Bounties and the
+  wave-clear bonus are multiplied by `content.income_multiplier(n)`: 1.25 for one online player, 1.12 for two,
+  1.0 from three (`SMALL_GAME_INCOME`). Not applied in PvP, to the call-early bonus or to Tithe income.
 - Selling returns 70 % of everything invested. Only the owner can sell.
 - Only the owner can upgrade or retarget, unless the owner is offline, in which
   case anyone can (paying from their own requisition).
@@ -181,8 +186,13 @@ With `n` online players, measured when each wave starts:
 | Player health multiplier `h` | `1 + 0.15 (n − 1)` |
 | Wave health multiplier `w` | `1 + 0.13 k + 0.014 k²`, where `k = wave − 1` |
 | Difficulty `d` | recruit 0.7, veteran 1.0, martyr 1.25 |
-| Normal enemy | count `round(base × c)`, health `base × h × w × d`, bounty `base / c` |
-| Boss | count unchanged, health `base × h × w × d × c^0.7`, bounty unchanged |
+| Income `m` | 1.25 (1 player), 1.12 (2), 1.0 (3+); co-op only |
+| Normal enemy | count `round(base × c)`, health `base × h × w × d`, bounty `base × m / c` |
+| Boss | count unchanged, health `base × h × w × d × c^0.7`, bounty `base × m` |
+
+Income per player is the same at every player count (bounty divides by `c`), but enemy health per player
+is `c × h / n`: 1.00 solo, about 0.86 to 0.91 for 2 to 4 players. That is why small games get `m`.
+Without it the bot won 13 of 24 solo games; with it 23 of 24 solo, 23 of 24 with two, 11 of 12 with four.
 
 Spawn gaps are divided by `c` for normal enemies, and enemies alternate between
 lanes when a map has two.
@@ -215,10 +225,12 @@ Tuning knobs: `ENDLESS_LOOP_FROM`, `ENDLESS_COUNT_GROWTH`, `ENDLESS_COUNT_CAP`,
   minimum range.
 - Storm jumps up to 1.8 tiles per link, losing 25 % damage each time.
 - Pyre hits everything around its target and sets a 2 s burn at half its damage
-  per second.
+  per second. The burn rate resets when the burn runs out; while one burns, the fiercest flame sets the rate
+  and gets the kill credit.
 - Obelisk slows do not stack (strongest wins). Bosses take 40 % of the slow.
-- Plague Cantors heal others within 1.8 tiles. Healing scales with `w` only, not
-  with difficulty or player count.
+- Plague Cantors heal other wave enemies within 1.8 tiles, never a rival's troops. A Cantor's healing is
+  `heal × health / base health` (`Enemy.heal`, fixed at spawn), so it scales with the wave, difficulty,
+  player count and, in PvP, the gentler PvP health curve, exactly as the Cantor's own health does.
 - Orbital strike: per player, 75 s cooldown, lands after 1.2 s, radius 2,
   damage `220 + 35 × wave`.
 - Hallowed ground (relic tiles) multiplies range by 1.25.
@@ -295,6 +307,7 @@ message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py`
 | `chat` | `text` | Whitespace collapsed, cut at 200 characters. |
 | `start` | `difficulty`, `mode` (`campaign` or `endless`), `map` (object, e.g. `{"size": "large"}`), all optional | Host only. Also restarts after a finished battle. Missing fields take their defaults (veteran, campaign, medium); unknown values or keys are rejected with an `error`. |
 | `build` | `kind`, `x`, `y` (ints) | |
+| `repair` | `id` (int) | pays to fix a broken tower |
 | `upgrade` | `id` (int), `track` (`speed` or `power`) | |
 | `sell` | `id` (int) | |
 | `send` | `kind` (troop), `to` (rival's name) | PvP only: pays and sends one troop |
@@ -412,7 +425,7 @@ No dependencies to run or to unit test.
 
 ```sh
 python -m server                               # http://localhost:8080
-python -m unittest discover -s tests -t .      # 14 tests, a few seconds
+python -m unittest discover -s tests -t .      # 68 tests, about 30 seconds
 python -m tests.balance                        # bot win rates, several minutes
 docker build -t sanctum-mortis . && docker run --rm -p 8080:8080 sanctum-mortis
 ```
@@ -538,9 +551,6 @@ and `state` is a full snapshot each time.
 
 **Bugs**
 
-- An expired burn leaves `burn_dps` on the enemy, so a later, weaker Pyre burns it
-  at the old, higher rate (`_move_enemies` / `_fire_towers`). Confirmed. Fix:
-  reset `burn_dps` when `burn_time` runs out, then recheck balance.
 - Room ids restart at 1 when the server restarts, so a reconnecting client could
   rejoin an unrelated new room that reuses its old id.
 

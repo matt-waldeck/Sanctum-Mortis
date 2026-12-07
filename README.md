@@ -47,6 +47,8 @@ Settings: `PORT` (default 8080), `HOST` (default 0.0.0.0).
   A battle with nobody in it pauses, and is removed after about 2 minutes.
 
 Every tower has a speed upgrade (fire rate), a power upgrade (damage) and a range upgrade, three ranks each.
+Towers occasionally break down at the start of a wave (1 in 100 each); click a tower to see its stats,
+upgrade it, or repair it for 15% of its price.
 Click `?` at the top right of the battle screen for all the keyboard shortcuts.
 
 PvP troops (cost, then what they trade): `~` opens the Troops tab, `1`-`5` picks one, and each click on a
@@ -63,7 +65,7 @@ rival's citadel sends one. A troop that lands takes citadel health and pays you 
 Troops have the same two upgrades (march speed and health), per troop type, and they apply to
 troops sent afterwards.
 
-Keys: `1`-`7` build, `S` speed, `P` power and `R` range upgrade, `~` towers/troops tab (PvP), `X` dismantle, `T` targeting order, `Q` orbital
+Keys: `1`-`7` build, `S` speed, `P` power and `R` range upgrade, `~` towers/troops tab (PvP), `F` repair, `X` dismantle, `T` targeting order, `Q` orbital
 strike, `Space` call wave, `Esc` or right-click cancel, `Shift`-click place several.
 
 ## Developing
