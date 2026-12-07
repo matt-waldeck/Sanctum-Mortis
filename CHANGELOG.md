@@ -2,6 +2,20 @@
 
 ## 1.2.1
 
+- **Breakdowns.** When a wave begins, each tower has a 1 in 100 chance to break down (obelisks and
+  shrines too). A broken tower does not fire, slow or earn until repaired, and cannot be upgraded.
+  Repair costs 15% of the tower's purchase price and keeps its upgrades; replacing it would lose at least
+  30% of its price plus every upgrade. Others may repair an absent co-op player's tower, never a rival's.
+- **Tower popup.** Clicking a tower opens a popup beside it with its current stats, a Repair button (only
+  while broken), the speed, power and range upgrades, targeting and dismantle. The sidebar no longer shows
+  tower details (build and troop details stay there). `F` repairs the selected tower.
+- **Small changes.** The top-left labels now read "Citadel Integrity" and "Requisition Credits". The "+50" beside
+  an ally's name is a "Send..." button that opens a dialog to type how many credits to send. Enter jumps
+  straight to the chat box, even right after clicking a button, and Esc leaves it. On Martyr the pause
+  between waves is 8 seconds instead of 15.
+- **UI.** The map info dropdown now also shows the difficulty and the host, and a `?` beside it opens a
+  list of every keyboard shortcut (PvP ones only in PvP). The Leave button and chat sit at the
+  bottom of the side panel, and the chat window is taller.
 - **Small-game income.** Co-op bounties and wave-clear bonuses are multiplied by 1.25 for a lone player and
   1.12 for two (`content.SMALL_GAME_INCOME`; PvP and 3+ players unchanged). Income per player was already
   equal at every player count, but a lone defender faces more enemy health per player and has no allies'
@@ -42,20 +56,6 @@
   have fewer tracks; splash radius and chain length no longer grow. Troop upgrades are per troop type
   and apply to troops sent afterwards. Co-op was re-checked against the bots (solo 14 of 24 wins
   against 16 before, four players 6 of 6); the top end is higher, so there is more to spend money on.
-- **Breakdowns.** When a wave begins, each tower has a 1 in 100 chance to break down (obelisks and
-  shrines too). A broken tower does not fire, slow or earn until repaired, and cannot be upgraded.
-  Repair costs 15% of the tower's purchase price and keeps its upgrades; replacing it would lose at least
-  30% of its price plus every upgrade. Others may repair an absent co-op player's tower, never a rival's.
-- **Tower popup.** Clicking a tower opens a popup beside it with its current stats, a Repair button (only
-  while broken), the speed, power and range upgrades, targeting and dismantle. The sidebar no longer shows
-  tower details (build and troop details stay there). `F` repairs the selected tower.
-- **Small changes.** The top-left labels now read "Citadel Integrity" and "Requisition Credits". The "+50" beside
-  an ally's name is a "Send..." button that opens a dialog to type how many credits to send. Enter jumps
-  straight to the chat box, even right after clicking a button, and Esc leaves it. On Martyr the pause
-  between waves is 8 seconds instead of 15.
-- **UI.** The map info dropdown now also shows the difficulty and the host, and a `?` beside it opens a
-  list of every keyboard shortcut (PvP ones only in PvP). The Leave button and chat sit at the
-  bottom of the side panel, and the chat window is taller.
 - **Protocol 5.** Tower entries in `state` are `[id, kind, x, y, speed, power, owner, mode, angle, invested, range rank, broken]`;
   enemy entries gain a sender seat (-1 for wave enemies); `upgrade` takes a `track`; new `send` and
   `upgrade_troop`; new `repair` command; new `hit`, `fall`, `broke` and `fixed` events.
