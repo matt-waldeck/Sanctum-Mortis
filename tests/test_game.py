@@ -2,7 +2,7 @@ import unittest
 
 from server import content as C
 from server import mapgen
-from server.game import Game, Rejected
+from server.game import Enemy, Game, Rejected
 
 from .bot import best_tile, play
 
@@ -634,6 +634,146 @@ class UpgradeTrackTests(unittest.TestCase):
             g.upgrade_troop("p0", "zealot", "speed")
         with self.assertRaises(Rejected):
             g.upgrade_troop("p0", "zealot", "armour")
+
+
+class RegressionTests(unittest.TestCase):
+    """Bugs that were found and fixed; each test fails on the old behaviour."""
+
+    @staticmethod
+    def pyre_with_dummy(names=("a",)):
+        """A co-op game, a pyre, and a motionless enemy with enormous health that can be moved in and out of range."""
+        g = Game(list(names), seed=1)
+        t = g.build(names[0], "pyre", *best_tile(g, "pyre"))
+        e = Enemy(g._new_id(), "husk", 0, C.ENEMIES["husk"], 1e9, 0)
+        e.speed = 0.0
+        g.enemies.append(e)
+        path = g.map["paths"][0]
+        near = min(range(len(path) - 1), key=lambda i: (path[i][0] - t.x) ** 2 + (path[i][1] - t.y) ** 2)
+        far = len(path) - 2 if near < len(path) // 2 else 0
+
+        def put(d):
+            e.d = float(d)
+            g._place(e)
+        return g, t, e, put, near, far
+
+    def test_a_burn_that_ran_out_leaves_no_rate_behind(self):
+        g, t, e, put, near, far = self.pyre_with_dummy()
+        t.power = C.MAX_RANK
+        t.refresh()
+        put(near)
+        g.tick(0.05)
+        strong = C.tower_stats("pyre", power=C.MAX_RANK)["damage"] * 0.5
+        self.assertEqual(e.burn_dps, strong)
+        put(far)  # out of reach: the burn runs its two seconds and goes out
+        run(g, 3)
+        self.assertEqual((e.burn_dps, e.burn_owner), (0.0, None))
+        t.power = 0
+        t.refresh()
+        t.cooldown = 0.0
+        put(near)  # set alight again, this time by a rank-0 pyre
+        g.tick(0.05)
+        self.assertEqual(e.burn_dps, C.tower_stats("pyre")["damage"] * 0.5)
+
+    def test_the_fiercest_flame_keeps_the_credit_while_it_burns(self):
+        g, t, e, put, near, far = self.pyre_with_dummy(("a", "b"))
+        t.power = C.MAX_RANK
+        t.refresh()
+        put(near)
+        g.tick(0.05)
+        self.assertEqual(e.burn_owner, "a")
+        t.owner, t.power, t.cooldown = "b", 0, 0.0  # a weaker pyre of someone else touches it
+        t.refresh()
+        g.tick(0.05)
+        self.assertEqual(e.burn_owner, "a")
+        self.assertEqual(e.burn_dps, C.tower_stats("pyre", power=C.MAX_RANK)["damage"] * 0.5)
+
+    def test_healing_scales_with_the_healers_own_health(self):
+        for mode in ("campaign", "pvp"):
+            for difficulty in C.DIFFICULTIES:
+                g = Game(["a", "b"], seed=4, mode=mode, difficulty=difficulty)
+                g.wave = 6  # wave 7 has the Plague Cantors
+                g._start_wave()
+                while g.spawns:
+                    g.tick(0.5)
+                cantors = [e for e in g.enemies if e.kind == "choir"]
+                self.assertTrue(cantors, (mode, difficulty))
+                for e in cantors:
+                    self.assertAlmostEqual(e.heal / e.max_hp, C.ENEMIES["choir"]["heal"] / C.ENEMIES["choir"]["hp"])
+
+    def test_a_cantor_heals_its_own_side_and_never_a_rivals_troops(self):
+        g = Game(["a", "b", "c"], seed=5, mode="pvp")
+        route = g.map["routes"]["gate"][0][1]
+        cantor = Enemy(g._new_id(), "choir", route, C.ENEMIES["choir"], 160, 0, target=g.players["b"])
+        friend = Enemy(g._new_id(), "cultist", route, C.ENEMIES["cultist"], 45, 0, target=g.players["b"])
+        g.players["a"].req = 1000
+        troop = g.send_troop("a", "conscript", "b")
+        for e in (cantor, friend, troop):
+            e.lane, e.d = route, 10.0
+            g._place(e)
+        g.enemies += [cantor, friend]
+        friend.hp = troop.hp = 10
+        g._move_enemies(1.0)
+        self.assertGreater(friend.hp, 10)
+        self.assertEqual(troop.hp, 10)
+
+    def test_only_players_present_when_a_wave_began_earn_its_bounties(self):
+        g = Game(["a", "b", "c", "d"], seed=2)
+        for name in ("b", "c", "d"):
+            g.players[name].online = False
+        g._start_wave()  # sized for one defender
+        for name in ("c", "d"):
+            g.players[name].online = True  # slipped back in after it started
+        g.players["b"].online = True
+        before = {n: p.req for n, p in g.players.items()}
+        e = Enemy(g._new_id(), "cultist", 0, C.ENEMIES["cultist"], 1.0, 6.0)
+        g.enemies.append(e)
+        g._place(e)
+        g._damage(e, 99, "a")
+        self.assertEqual({n: p.req - before[n] for n, p in g.players.items()},
+                         {"a": 6.0, "b": 0, "c": 0, "d": 0})
+
+    def test_leaving_and_returning_mid_wave_keeps_your_share_but_latecomers_wait(self):
+        g = Game(["a", "b"], seed=2)
+        g._start_wave()
+        g.players["b"].online = False
+        g.players["b"].online = True  # was there at the start, so still counts
+        g.add_player("late")
+        before = {n: p.req for n, p in g.players.items()}
+        e = Enemy(g._new_id(), "cultist", 0, C.ENEMIES["cultist"], 1.0, 4.0)
+        g.enemies.append(e)
+        g._place(e)
+        g._damage(e, 99, "a")
+        self.assertEqual({n: p.req - before[n] for n, p in g.players.items()}, {"a": 4.0, "b": 4.0, "late": 0})
+        # The next wave counts everyone who is there, the latecomer included.
+        g.wave_players = None
+        g.phase = "build"
+        g._start_wave()
+        self.assertEqual(g.wave_players, {"a", "b", "late"})
+
+    def test_attackers_stand_down_when_their_citadel_falls(self):
+        g = Game(["a", "b", "c"], seed=5, mode="pvp")
+        g._start_wave()
+        while g.spawns:
+            g.tick(0.5)
+        self.assertTrue(any(e.target is g.players["c"] for e in g.enemies))
+        g.players["c"].lives = 0
+        g._check_falls()
+        g.enemies = [e for e in g.enemies if not e.dead]
+        self.assertFalse(any(e.target is g.players["c"] for e in g.enemies))
+        self.assertTrue(any(e.target is g.players["a"] for e in g.enemies))  # everyone else's attackers carry on
+
+    def test_a_wave_can_end_after_a_citadel_falls(self):
+        g = Game(["a", "b", "c"], seed=5, mode="pvp")
+        g._start_wave()
+        while g.spawns:
+            g.tick(0.5)
+        g.players["c"].lives = 0
+        g.tick(0.05)
+        for e in g.enemies:
+            if e.target is not g.players["c"]:
+                g._damage(e, e.hp + 1, "a")  # the defenders kill everything that is not aimed at the dead citadel
+        g.tick(0.05)
+        self.assertEqual(g.phase, "build")  # ...and that is enough to end the wave
 
 
 if __name__ == "__main__":

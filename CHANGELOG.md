@@ -2,6 +2,15 @@
 
 ## 1.2.0
 
+- **Fixes.** An expired burn no longer leaves its damage rate on the enemy, so a weak Pyre cannot re-ignite
+  it at an old, stronger rate, and the fiercest flame keeps the kill credit. Plague Cantor healing now scales
+  with the Cantor's own health (difficulty, player count and the PvP curve; before, PvP Cantors out-healed
+  their gentler health), and a Cantor no longer heals a rival's troops. In co-op, a wave's bounties go only to
+  players who were online when it began, so dropping out and slipping back in no longer pays solo-sized
+  waves at full rates. In PvP, enemies and troops heading for a citadel that has fallen stand down instead of
+  holding the wave open. The requisition readout no longer counts broken Tithe Shrines. The Docker workflow
+  now runs the tests first. Bots, same seeds: win rates unchanged (solo 23 of 24, two players 23 of 24,
+  four players 11 of 12).
 - **Small-game income.** Co-op bounties and wave-clear bonuses are multiplied by 1.25 for a lone player and
   1.12 for two (`content.SMALL_GAME_INCOME`; PvP and 3+ players unchanged). Income per player was already
   equal at every player count, but a lone defender faces more enemy health per player and has no allies'

@@ -58,6 +58,8 @@ class Enemy:
         self.spec = spec          # stats: speed, armor, leak, heal...
         self.speed = spec["speed"]
         self.hp = self.max_hp = hp
+        # Healing per second grows with the healer's own health scaling (wave, difficulty, players, PvP).
+        self.heal = spec["heal"] * hp / spec["hp"] if "heal" in spec else 0.0
         self.bounty = bounty
         self.owner = owner        # name of the player who sent it; None for wave enemies
         self.owner_index = -1
@@ -99,6 +101,7 @@ class Game:
         self.countdown = C.FIRST_BUILD_TIME
         self.time = 0.0
         self.wave_time = 0.0
+        self.wave_players = None  # co-op: who was online when the wave began (None: every online player)
         self._next_id = 1
 
     # ---- helpers ----------------------------------------------------------
@@ -303,6 +306,9 @@ class Game:
             return self._start_pvp_wave()
         count_mult, hp_mult = C.player_scaling(self.online_count())
         income = C.income_multiplier(self.online_count())
+        # The wave is sized for the players here now, so only they earn its bounties. Someone who joins
+        # (or slips back in) after it began would be paid at rates meant for a smaller crowd.
+        self.wave_players = {p.name for p in self.players.values() if p.online}
         hp_mult *= C.wave_hp_multiplier(self.wave) * C.DIFFICULTIES[self.difficulty]
         lanes = len(self.map["paths"])
         t, n = 0.5, 0
@@ -374,7 +380,7 @@ class Game:
                 killer.kills += 1
         else:
             for p in self.players.values():
-                if p.online:
+                if p.online and (self.wave_players is None or p.name in self.wave_players):
                     p.req += e.bounty
             if owner in self.players:
                 self.players[owner].kills += 1
@@ -460,6 +466,8 @@ class Game:
             if e.burn_time > 0:
                 e.burn_time -= dt
                 self._damage(e, e.burn_dps * dt, e.burn_owner, pierce=True)
+                if e.burn_time <= 0:  # burnt out: a later, weaker flame must not inherit the old rate
+                    e.burn_dps, e.burn_owner = 0.0, None
             if e.dead:
                 continue
             e.d += e.speed * (1.0 - e.slow) * dt
@@ -468,11 +476,11 @@ class Game:
                 e.dead = True
                 self._arrive(e)
         for healer in self.enemies:
-            if healer.dead or "heal" not in healer.spec:
+            if healer.dead or not healer.heal:
                 continue
-            amount = healer.spec["heal"] * C.wave_hp_multiplier(self.wave) * dt
+            amount = healer.heal * dt
             for e in self._area(healer.x, healer.y, healer.spec["heal_radius"]):
-                if e is not healer:
+                if e is not healer and e.owner == healer.owner:  # never a rival's troops
                     e.hp = min(e.max_hp, e.hp + amount)
 
     def _arrive(self, e):
@@ -503,6 +511,9 @@ class Game:
             for tid in [t.id for t in self.towers.values() if t.owner == p.name]:
                 del self.towers[tid]
             self.events.append(["fall", p.index])
+            for e in self.enemies:  # nothing left to attack there: do not hold the wave open for it
+                if e.target is p:
+                    e.dead = True
         alive = [p for p in self.seats if p.alive]
         if len(alive) <= 1:
             self.winner = (alive[0] if alive else last_standing).name
@@ -546,8 +557,9 @@ class Game:
             elif t.kind == "pyre":
                 self.events.append(["flame", t.id, tx, ty])
                 for e in self._area(target.x, target.y, s["splash"], t.owner):
-                    e.burn_time, e.burn_owner = 2.0, t.owner
-                    e.burn_dps = max(e.burn_dps, s["damage"] * 0.5)
+                    e.burn_time = 2.0
+                    if s["damage"] * 0.5 >= e.burn_dps:  # the fiercest flame sets the rate and gets the credit
+                        e.burn_dps, e.burn_owner = s["damage"] * 0.5, t.owner
                     self._damage(e, s["damage"], t.owner, pierce=True)
             elif t.kind == "storm":
                 self._chain(t, target)

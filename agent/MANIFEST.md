@@ -46,7 +46,7 @@ sanctum-mortis/
 | `README.md` | no | How to run, play and deploy. |
 | `CHANGELOG.md` | no | What changed in each version. |
 | `LICENSE` | no | GNU GPL version 3. |
-| `.github/workflows/docker-publish.yml` | no | GitHub Action that builds and publishes the Docker image (on `main`, a nightly schedule and `v*.*.*` tags). |
+| `.github/workflows/docker-publish.yml` | no | GitHub Action that runs the tests, then builds and publishes the Docker image (on `main`, a nightly schedule and `v*.*.*` tags; pull requests run the tests and a build without publishing). |
 | `Dockerfile` | n/a | `python:3.13-slim`; copies `server/` and `static/`; makes `/app` readable; runs as user `sanctum`; port 8080; health check on `/healthz`; starts `python -m server`. |
 | `.dockerignore` | n/a | Excludes caches, `tests` and `.git` from the build context. |
 

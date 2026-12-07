@@ -192,7 +192,8 @@ function updateHud() {
   refreshWorldInfo();
   $("lives").textContent = isPvp() ? (p.alive ? `${p.hp}/${content.pvpHealth}` : "Fallen") : snap.lives;
   $("wave").textContent = snap.mode === "campaign" ? `${snap.wave}/${content.maxWaves}` : snap.wave;
-  const income = snap.towers.reduce((sum, t) => t[6] === myName ? sum + (towerStats(t[1], t[4], t[5], t[10]).income || 0) : sum, 0);
+  // A broken shrine pays nothing until it is repaired (t[11] is its broken flag).
+  const income = snap.towers.reduce((sum, t) => t[6] === myName && !t[11] ? sum + (towerStats(t[1], t[4], t[5], t[10]).income || 0) : sum, 0);
   $("req").textContent = income ? `${p.req} (+${+income.toFixed(2)}/s)` : p.req;
   const call = $("call");
   const building = snap.phase === "build";
