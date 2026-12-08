@@ -4,7 +4,7 @@ Read this first when picking the project up, whether you are a person or an AI
 assistant. [MANIFEST.md](MANIFEST.md) says what each file is. [README.md](../README.md)
 is for people running and playing the game.
 
-State described here: 7 December 2026, version 1.2.2 (see `CHANGELOG.md`).
+State described here: 8 December 2026, version 1.2.2 plus unreleased browser audio (see `CHANGELOG.md`).
 
 ---
 
@@ -34,7 +34,7 @@ The owner did not specify these. They are open to change.
 | Original grimdark gothic setting. No Games Workshop names, factions or art. | Those are Games Workshop's intellectual property. Keep it that way. |
 | Python standard library only, with a hand-written WebSocket server. | Package installs were unavailable when it was built. It also keeps the image small. |
 | Plain HTML, CSS and canvas. No build step, no external assets or fonts. | Nothing to install or compile, and it works on an isolated LAN. |
-| All art is drawn in code. No sound. | No asset pipeline needed. |
+| All battlefield art is drawn in code. Browser audio is delivered as local WAV assets through a separate Web Audio manager. | Keeps the server dependency-free and lets the audio theme change independently of gameplay and visuals. |
 | 20 waves, up to 6 players, three difficulties. | Gives a game of about 23 minutes. |
 
 ---
@@ -65,6 +65,14 @@ The owner did not specify these. They are open to change.
   about 16 to 18 minutes; conscripts, outriders and zealots mostly die. Tune `TROOPS` hp and costs, `PVP_*`
   constants and `PVP_SPEC` first. Human play has not been tried.
 - Root `CONTEXT.md` and `MANIFEST.md` are older copies; only `agent/` is kept current.
+
+**Browser audio (unreleased; added 8 December 2026)**
+
+- The owner wants v1.x to sound gothic/grimdark and v2.0.0 to move to an 8-bit retro audio palette alongside the planned visual redesign.
+- Implemented `static/audio.js` as a separate Web Audio manager. It consumes semantic gameplay events from `app.js`; music and effects remain local to each browser and do not affect the WebSocket protocol or server simulation.
+- Added 22 original WAV assets in `static/audio/`: two 32-second loops, victory/defeat cues and 18 UI/gameplay effects. `AUDIO.md` documents the mapping and the v2.0.0 replacement workflow.
+- The browser unlocks audio after first interaction. Master, music and effects levels plus mute are stored in browser local storage. There are no new runtime dependencies.
+- Checked: all 85 unit/network tests; JavaScript syntax; a headless Chromium audio-manager smoke test (audio context running, all 22 buffers decoded, music started, three controls present); static audio whitelist completeness. Docker itself could not be built in the assistant environment because the Docker CLI was unavailable.
 
 **Works, and was checked**
 
@@ -398,9 +406,9 @@ connected.
 
 ---
 
-## 8. Client notes (`static/app.js`)
+## 8. Client notes (`static/app.js` and `static/audio.js`)
 
-- One IIFE, no framework. Screens are `<section class="screen">` toggled by `show()`.
+- `app.js` remains one IIFE with no framework. `audio.js` is a separate IIFE exposed as `window.SanctumAudio`; the gameplay client sends semantic events to it and does not own playback details. Screens are `<section class="screen">` toggled by `show()`.
 - `handle()` is the single entry point for server messages.
 - State arrives 10 times a second. HUD panels rebuild only when their signature
   changes (`changed()`); rebuilding every message would swallow clicks.
@@ -424,11 +432,16 @@ connected.
   popover (`#world-info`) with world type, size and seed (`worldInfo()`); it closes on a
   click anywhere outside it, on Escape, and when a new battle starts. Hidden on narrow
   screens along with the old header text.
-- `web.py` rewrites `index.html` at startup so the script and stylesheet are requested as
-  `app.js?v=<hash of the static files>`. Files are still sent with `no-cache`, and the
-  server ignores the query string. This stops a browser, proxy or CDN from pairing a
-  new page with an old script. Static files are read once at startup, so restart the
-  server after replacing any of them.
+- `web.py` rewrites `index.html` at startup so the scripts and stylesheet are requested as
+  `app.js?v=<hash of all served static files>`, `audio.js?v=...` and `style.css?v=...`. The
+  explicit `FILES` whitelist includes the audio asset paths in `AUDIO_ASSETS`. Files are
+  sent with `no-cache`, and the server ignores the query string. Static files are read
+  once at startup, so restart the server after replacing any of them.
+- Browser audio and theme-swap details are documented in `AUDIO.md`. The audio manager
+  unlocks on the user's first interaction, stores master/music/effects levels per browser,
+  changes music between preparation and active waves, and consumes existing game events.
+  For v2.0.0, keep semantic audio keys stable and replace the WAV files or their names in
+  the manager's `ASSETS` map; no gameplay code should need to know the sound palette.
 - Colours: CSS variables at the top of `style.css`; player and biome colours at
   the top of `app.js`. A player's colour is chosen in the room from `content.PALETTE` (12 colours, sent in the
   welcome; the first six are the defaults, handed out in order). The server keeps it on the session (`Session.colour`)
@@ -497,6 +510,10 @@ client entry breaks terrain drawing.
 `_str`), implement in `Game`, send from `app.js`, document it above, test it.
 
 **Add a client file:** put it in `static/` and add it to `web.FILES`.
+
+**Add an audio asset:** put it in `static/audio/`, add its key and filename to `ASSETS` in
+`static/audio.js`, and add its exact filename to `AUDIO_ASSETS` in `server/web.py`. Keep
+semantic keys stable across theme redesigns; see `AUDIO.md`.
 
 **Add a server dependency:** there is no `requirements.txt` yet. Create one and
 add `COPY` and `pip install` steps to the Dockerfile before `USER sanctum`.

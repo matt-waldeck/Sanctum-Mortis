@@ -71,11 +71,13 @@ function handle(m) {
 // ---------------------------------------------------------------- screens
 function show(id) {
   for (const s of document.querySelectorAll(".screen")) s.hidden = s.id !== id;
+  if (id !== "game" && window.SanctumAudio) window.SanctumAudio.setMusic("sanctum");
   if (id === "room") $("room-chat").append($("chat"));
   if (id === "game") { $("game-chat").append($("chat")); resize(); }
 }
 let toastTimer;
 function toast(text) {
+  if (window.SanctumAudio) window.SanctumAudio.play("ui_error", { volume: 0.34 });
   $("toast").textContent = text; $("toast").classList.add("show");
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), 2200);
 }
@@ -231,6 +233,7 @@ function refreshWorldInfo() {
 
 // ---------------------------------------------------------------- battle state
 function startBattle(m) {
+  if (window.SanctumAudio) window.SanctumAudio.setMusic("sanctum");
   map = m; snap = prev = null; effects = []; flash = 0;
   buildKind = null; striking = false; selectedId = null; troopKind = null; tab = "towers";
   for (const k in sigs) delete sigs[k];
@@ -252,7 +255,20 @@ function onState(s) {
   if (snap) snapGap = Math.min(300, Math.max(50, snapGap * 0.8 + (now - snapAt) * 0.2));
   prev = snap; snap = s; snapAt = now;
   if (prev) prev.byId = new Map(prev.enemies.map(e => [e[0], e]));
-  for (const ev of s.events || []) addEffect(ev, now);
+  const terminal = s.phase === "won" || s.phase === "lost";
+  if (window.SanctumAudio) {
+    if (terminal) {
+      const won = isPvp() ? s.winner === myName : s.phase === "won";
+      window.SanctumAudio.setMusic(won ? "victory" : "defeat");
+    } else window.SanctumAudio.setMusic(s.phase === "wave" ? "battle" : "sanctum");
+  }
+  for (const ev of s.events || []) {
+    addEffect(ev, now);
+    if (window.SanctumAudio) {
+      const tower = (ev[0] === "shot" || ev[0] === "beam" || ev[0] === "flame" || ev[0] === "chain" || ev[0] === "lob") ? towerById(ev[1]) : null;
+      window.SanctumAudio.event(ev, map && map.w, tower && tower[1]);
+    }
+  }
   updateHud();
 }
 const me = () => snap && snap.players.find(p => p.name === myName);
