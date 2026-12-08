@@ -88,15 +88,13 @@ class NetTests(unittest.IsolatedAsyncioTestCase):
         return data
 
     async def test_static_files_and_no_traversal(self):
-        for path in ("/", "/app.js", "/audio.js", "/style.css", "/audio/music_sanctum.wav", "/audio/sfx_tower_shot.wav", "/healthz"):
+        for path in ("/", "/app.js", "/style.css", "/healthz"):
             self.assertTrue((await self.http(path)).startswith(b"HTTP/1.1 200"), path)
         page = await self.http("/")
         self.assertIn(f"Version {__version__}".encode(), page)
         self.assertNotIn(b"__VERSION__", page)
         self.assertRegex(page, rb'src="app\.js\?v=[0-9a-f]{10}"')
-        self.assertRegex(page, rb'src="audio\.js\?v=[0-9a-f]{10}"')
         self.assertRegex(page, rb'href="style\.css\?v=[0-9a-f]{10}"')
-        self.assertIn(b"Content-Type: audio/wav", await self.http("/audio/music_sanctum.wav"))
         self.assertTrue((await self.http("/app.js?v=abc")).startswith(b"HTTP/1.1 200"))  # the query is ignored
         for path in ("/../server/lobby.py", "/%2e%2e/Dockerfile", "/server/web.py"):
             self.assertTrue((await self.http(path)).startswith(b"HTTP/1.1 404"), path)

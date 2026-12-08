@@ -16,21 +16,8 @@ FILES = {  # fixed whitelist: no user input ever reaches the filesystem
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
-    "/audio.js": ("audio.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
-# Explicit asset paths keep static serving on a fixed whitelist, never user-built paths.
-AUDIO_ASSETS = (
-    "music_sanctum.wav", "music_battle.wav", "music_victory.wav", "music_defeat.wav",
-    "sfx_ui_click.wav", "sfx_ui_confirm.wav", "sfx_ui_error.wav",
-    "sfx_tower_shot.wav", "sfx_tower_beam.wav", "sfx_tower_flame.wav",
-    "sfx_tower_chain.wav", "sfx_tower_mortar.wav", "sfx_explosion.wav",
-    "sfx_orbital_strike.wav", "sfx_enemy_die.wav", "sfx_boss_die.wav",
-    "sfx_enemy_leak.wav", "sfx_tower_break.wav", "sfx_tower_repair.wav",
-    "sfx_citadel_hit.wav", "sfx_citadel_fall.wav", "sfx_strike_mark.wav",
-)
-for asset in AUDIO_ASSETS:
-    FILES[f"/audio/{asset}"] = (f"audio/{asset}", "audio/wav")
 MAX_MESSAGE = 4096
 MAX_CONNECTIONS = 300
 PING_EVERY = 15.0  # browsers answer pings even in throttled background tabs
@@ -126,14 +113,13 @@ class Server:
         self.writers = set()
         self.files = {url: ((STATIC_DIR / name).read_bytes(), ctype)
                       for url, (name, ctype) in FILES.items()}
-        # Version both client scripts and the stylesheet by content, so a browser, proxy
-        # or CDN cannot pair an older client with a new page or a mismatched audio palette.
+        # Version the script and stylesheet URLs by content, so a browser, proxy or CDN
+        # that cached an older app.js cannot be paired with this server's index.html.
         digest = hashlib.sha1(b"".join(body for _, (body, _) in sorted(self.files.items()))).hexdigest()[:10]
         for url in ("/", "/index.html"):
             page, ctype = self.files[url]
             page = page.replace(b"__VERSION__", __version__.encode())
             page = page.replace(b'src="app.js"', f'src="app.js?v={digest}"'.encode())
-            page = page.replace(b'src="audio.js"', f'src="audio.js?v={digest}"'.encode())
             page = page.replace(b'href="style.css"', f'href="style.css?v={digest}"'.encode())
             self.files[url] = (page, ctype)
 

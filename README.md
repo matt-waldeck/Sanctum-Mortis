@@ -16,12 +16,6 @@ Open `http://<server-address>:8080`. Without Docker (Python 3.10+): `python -m s
 
 Settings: `PORT` (default 8080), `HOST` (default 0.0.0.0).
 
-## Audio
-
-The browser client includes an original gothic-industrial audio set and a small Web Audio manager. Music and effects run locally in each player's browser; they do not add server-side audio processing, third-party services, or runtime Python dependencies. Browsers unlock playback after the player's first interaction. Use the **Audio** control in the lower-right corner to adjust master, music and effects levels or mute playback; settings are saved in that browser.
-
-The soundtrack changes between the war-room/preparation state and active waves, then plays a distinct victory or defeat cue. Gameplay events drive weapon, explosion, enemy, repair and citadel effects. See [`AUDIO.md`](agent\AUDIO.md) for the asset map and guidance for future theme swaps.
-
 ## How to play
 
 1. Enter a name.

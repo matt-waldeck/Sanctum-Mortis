@@ -62,15 +62,15 @@
               <option value="private">Private</option>
               <option value="solo">Solo</option>
             </select><span class="opt-value" data-for="privacy"></span></li>
+          <li id="curses-row"><span class="lbl">Curses
+              <button type="button" class="info-btn" data-pop="curses-sum" title="Which curses are active" aria-haspopup="true" aria-expanded="false">i</button>
+              <div id="curses-sum" class="pop" hidden></div></span>
+            <span class="ctl"><span id="curse-count"></span>
+              <button type="button" id="curses-edit" class="host-only">Choose&hellip;</button></span></li>
           <li id="password-row" class="host-only" hidden><label for="room-password">Password</label>
             <input id="room-password" type="password" maxlength="32" autocomplete="off" placeholder="Required"></li>
         </ul>
         <p id="privacy-note" class="muted small"></p>
-        <details id="curses-box">
-          <summary><h3>Curses</h3> <span id="curse-count" class="muted small"></span></summary>
-          <p class="muted small">Extra challenges for this battle. Only the host can change them.</p>
-          <ul id="curse-list" class="list"></ul>
-        </details>
         <p id="room-wait" class="muted">Waiting for the host to begin.</p>
         <div id="room-actions">
           <button id="start" class="primary host-only">Begin the battle</button>
@@ -176,6 +176,13 @@
   </form>
 </dialog>
 
+<dialog id="curses-dialog">
+  <h3>Curses</h3>
+  <p class="muted small">Extra challenges for this battle.</p>
+  <ul id="curse-list" class="list"></ul>
+  <div class="row"><button type="button" id="curses-done" class="primary">Done</button></div>
+</dialog>
+
 <dialog id="pw-dialog">
   <form id="pw-form">
     <h3 id="pw-title"></h3>
@@ -186,21 +193,6 @@
   </form>
 </dialog>
 
-<details id="audio-settings" class="audio-settings">
-  <summary aria-label="Audio settings">Audio</summary>
-  <div class="audio-panel">
-    <div class="audio-heading"><b>Sanctum Audio</b><button id="audio-mute" type="button">Mute</button></div>
-    <label for="audio-master"><span>Master</span><output id="audio-master-value">82%</output></label>
-    <input id="audio-master" type="range" min="0" max="1" step="0.01" value="0.82">
-    <label for="audio-music"><span>Music</span><output id="audio-music-value">54%</output></label>
-    <input id="audio-music" type="range" min="0" max="1" step="0.01" value="0.54">
-    <label for="audio-sfx"><span>Effects</span><output id="audio-sfx-value">72%</output></label>
-    <input id="audio-sfx" type="range" min="0" max="1" step="0.01" value="0.72">
-    <p class="muted small">Audio begins after your first interaction.</p>
-  </div>
-</details>
-
-<script src="audio.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
