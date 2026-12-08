@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Browser audio.** Added a standalone Web Audio manager with local master/music/effects controls, persistent per-browser settings, phase-aware looping music, and victory/defeat cues. Added original gothic-industrial music and gameplay/UI effects, driven by existing server gameplay events. Audio assets are served from the existing static web server and are included in the Docker image; no new runtime dependencies or external audio services are required.
+
+
 ## 1.2.2
 
 - **Room screen.** The pre-battle screen now has three parts: the title on top, the game options on the left (a list of

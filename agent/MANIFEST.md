@@ -12,10 +12,13 @@ sanctum-mortis/
 ├── README.md
 ├── CHANGELOG.md
 ├── LICENSE
+├── tools/
+│   └── generate_audio.py     (optional authoring utility)
 ├── Dockerfile
 ├── .dockerignore
 ├── .github/workflows/docker-publish.yml
 ├── agent/
+│   ├── AUDIO.md
 │   ├── CONTEXT.md
 │   └── MANIFEST.md
 ├── screenshots/        (5 PNG files)
@@ -30,7 +33,9 @@ sanctum-mortis/
 ├── static/
 │   ├── index.html
 │   ├── style.css
-│   └── app.js
+│   ├── app.js
+│   ├── audio.js
+│   └── audio/             (22 original WAV assets)
 └── tests/
     ├── __init__.py
     ├── test_game.py
@@ -46,6 +51,7 @@ sanctum-mortis/
 |---|---|---|
 | `README.md` | no | How to run, play and deploy. |
 | `CHANGELOG.md` | no | What changed in each version. |
+| `tools/generate_audio.py` | no | Optional NumPy-based generator for the current original WAV set; not used at runtime or in the Docker image. |
 | `LICENSE` | no | GNU GPL version 3. |
 | `.github/workflows/docker-publish.yml` | no | GitHub Action that runs the tests, then builds and publishes the Docker image (on `main`, a nightly schedule and `v*.*.*` tags; pull requests run the tests and a build without publishing). |
 | `Dockerfile` | n/a | `python:3.13-slim`; copies `server/` and `static/`; makes `/app` readable; runs as user `sanctum`; port 8080; health check on `/healthz`; starts `python -m server`. |
@@ -55,6 +61,7 @@ sanctum-mortis/
 
 | File | Image | Purpose |
 |---|---|---|
+| `AUDIO.md` | no | Audio architecture, asset/event map, future theme-swap guidance and browser test checklist. |
 | `CONTEXT.md` | no | Requirements, decisions, status, architecture, rules, protocol, recipes, known issues. |
 | `MANIFEST.md` | no | This file. |
 
@@ -81,15 +88,17 @@ All but the login screen were captured before the rename; none of them show the 
 | `mapgen.py` | yes | Random battlefields from a seed. | `generate(seed=None, options=None, players=None)` (players makes a PvP map: `_try_network`, `_finish_pvp`, `_claims`, `PVP_SPEC`), `clean_options`, `SIZES`, `OPTIONS`, `new_seed()`, tile characters, `BIOMES`, lattice walk (`_walk`, `_lanes`, `_branch`). | none |
 | `game.py` | yes | Authoritative simulation. No I/O, no clock. | `Game` (actions: `build`, `upgrade` (speed or power track), `sell`, `set_mode`, `gift`, `strike`, `call_wave`, `send_troop`, `upgrade_troop`, `add_player`; `tick(dt)`; `snapshot()`; `drain_events()`), `Player`, `Tower`, `Enemy`, `Rejected`. | `content`, `mapgen` |
 | `lobby.py` | yes | Names, rooms, protocol, real-time loop. | `Lobby` (`connect`, `disconnect`, `receive`, `_dispatch`, `_hello`, `housekeeping`), `Room` (`start`, `_run`, `broadcast`), `Session` (rate limit), `clean_name()`. | `content`, `game` |
-| `web.py` | yes | HTTP and WebSocket on asyncio. | `Server.handle`, `WebSocket` (framing, ping, limits), `FILES` whitelist, `accept_key()`, `encode_frame()`. | `__init__` (given a `Lobby`) |
+| `web.py` | yes | HTTP and WebSocket on asyncio. | `Server.handle`, `WebSocket` (framing, ping, limits), `FILES` and `AUDIO_ASSETS` static whitelists, `accept_key()`, `encode_frame()`. | `__init__` (given a `Lobby`) |
 
 ## `static/` (browser client, no build step)
 
 | File | Image | Responsibility | Main contents |
 |---|---|---|---|
-| `index.html` | yes | Page structure. | Sections `login`, `lobby`, `room`, `game`; HUD, canvas, sidebar, end panel, toast, reconnect overlay; difficulty options; key help. Element ids are referenced by `app.js`. |
-| `style.css` | yes | Appearance and layout. | Theme variables in `:root`; layout; narrow-screen rules below 800 px. |
-| `app.js` | yes | Everything the client does. | Networking (`connect`, `retry`, `send`, `handle`); screens (`show`, `renderRooms`, `renderRoom`, `addChat`); HUD (`updateHud`, `renderSelected`, `renderAllies`, `renderEnd`); input (armoury, tabs, keys, pointer); art (`paintTerrain`, `drawCitadel`, `drawLiveCitadel`, `drawTower`, `drawTroop`, `drawEnemy`); effects (`addEffect`); render loop (`frame`). |
+| `index.html` | yes | Page structure. | Sections `login`, `lobby`, `room`, `game`; HUD, canvas, sidebar, end panel, toast, reconnect overlay; audio settings; difficulty options; key help. Element ids are referenced by `app.js` and `audio.js`. |
+| `style.css` | yes | Appearance and layout. | Theme variables in `:root`; layout; audio controls; narrow-screen rules below 800 px. |
+| `app.js` | yes | Game client. | Networking (`connect`, `retry`, `send`, `handle`); screens (`show`, `renderRooms`, `renderRoom`, `addChat`); HUD (`updateHud`, `renderSelected`, `renderAllies`, `renderEnd`); input (armoury, tabs, keys, pointer); art (`paintTerrain`, `drawCitadel`, `drawLiveCitadel`, `drawTower`, `drawTroop`, `drawEnemy`); effects (`addEffect`); semantic audio events; render loop (`frame`). |
+| `audio.js` | yes | Browser audio manager. | Web Audio unlock/loading; music crossfades and cues; SFX throttling/voice limits and stereo panning; master/music/effects buses; saved per-browser settings. See `AUDIO.md`. |
+| `audio/*.wav` | yes | Original local audio assets. | Two looping music beds, victory/defeat cues and 18 UI/gameplay effects. Filenames are served via `AUDIO_ASSETS` in `server/web.py`. |
 
 ## `tests/` (standard library `unittest`)
 
@@ -111,13 +120,13 @@ All but the login screen were captured before the rename; none of them show the 
 | Map shapes | `server/mapgen.py` |
 | Messages, rooms, identity, accounts | `server/lobby.py` (and `static/app.js`) |
 | Served files, connection limits | `server/web.py` |
+| Music, effects and audio behavior | `static/audio.js`, `static/audio/`, `agent/AUDIO.md` |
 | Look of units and battlefield | `static/app.js` |
 | Menus and layout | `static/index.html`, `static/style.css` |
 | Container | `Dockerfile` |
 
 ## Not in the project
 
-There is no `requirements.txt` (no third-party runtime packages), no database and no
-asset files. The unit tests need nothing beyond Python. Browser testing during the first build used
+There is no `requirements.txt` (no third-party runtime packages) and no database. The project now includes original WAV assets under `static/audio/`; they are served locally and need no external service. The unit tests need nothing beyond Python. Browser testing during the first build used
 Playwright through a throwaway script that was not kept.
 

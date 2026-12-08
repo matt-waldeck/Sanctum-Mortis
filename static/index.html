@@ -186,6 +186,21 @@
   </form>
 </dialog>
 
+<details id="audio-settings" class="audio-settings">
+  <summary aria-label="Audio settings">Audio</summary>
+  <div class="audio-panel">
+    <div class="audio-heading"><b>Sanctum Audio</b><button id="audio-mute" type="button">Mute</button></div>
+    <label for="audio-master"><span>Master</span><output id="audio-master-value">82%</output></label>
+    <input id="audio-master" type="range" min="0" max="1" step="0.01" value="0.82">
+    <label for="audio-music"><span>Music</span><output id="audio-music-value">54%</output></label>
+    <input id="audio-music" type="range" min="0" max="1" step="0.01" value="0.54">
+    <label for="audio-sfx"><span>Effects</span><output id="audio-sfx-value">72%</output></label>
+    <input id="audio-sfx" type="range" min="0" max="1" step="0.01" value="0.72">
+    <p class="muted small">Audio begins after your first interaction.</p>
+  </div>
+</details>
+
+<script src="audio.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
