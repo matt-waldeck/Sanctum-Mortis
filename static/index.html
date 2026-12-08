@@ -62,15 +62,15 @@
               <option value="private">Private</option>
               <option value="solo">Solo</option>
             </select><span class="opt-value" data-for="privacy"></span></li>
+          <li id="curses-row"><span class="lbl">Curses
+              <button type="button" class="info-btn" data-pop="curses-sum" title="Which curses are active" aria-haspopup="true" aria-expanded="false">i</button>
+              <div id="curses-sum" class="pop" hidden></div></span>
+            <span class="ctl"><span id="curse-count"></span>
+              <button type="button" id="curses-edit" class="host-only">Choose&hellip;</button></span></li>
           <li id="password-row" class="host-only" hidden><label for="room-password">Password</label>
             <input id="room-password" type="password" maxlength="32" autocomplete="off" placeholder="Required"></li>
         </ul>
         <p id="privacy-note" class="muted small"></p>
-        <details id="curses-box">
-          <summary><h3>Curses</h3> <span id="curse-count" class="muted small"></span></summary>
-          <p class="muted small">Extra challenges for this battle. Only the host can change them.</p>
-          <ul id="curse-list" class="list"></ul>
-        </details>
         <p id="room-wait" class="muted">Waiting for the host to begin.</p>
         <div id="room-actions">
           <button id="start" class="primary host-only">Begin the battle</button>
@@ -174,6 +174,13 @@
     <p class="muted small" id="gift-note"></p>
     <div class="row"><button type="button" id="gift-cancel">Cancel</button><button type="submit" id="gift-send">Send</button></div>
   </form>
+</dialog>
+
+<dialog id="curses-dialog">
+  <h3>Curses</h3>
+  <p class="muted small">Extra challenges for this battle.</p>
+  <ul id="curse-list" class="list"></ul>
+  <div class="row"><button type="button" id="curses-done" class="primary">Done</button></div>
 </dialog>
 
 <dialog id="pw-dialog">

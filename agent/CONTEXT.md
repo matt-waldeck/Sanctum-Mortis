@@ -4,7 +4,7 @@ Read this first when picking the project up, whether you are a person or an AI
 assistant. [MANIFEST.md](MANIFEST.md) says what each file is. [README.md](../README.md)
 is for people running and playing the game.
 
-State described here: 8 December 2026, version 1.2.2 plus unreleased browser audio (see `CHANGELOG.md`).
+State described here: 8 December 2026, version 1.3.0 (see `CHANGELOG.md`).
 
 ---
 
@@ -424,6 +424,9 @@ connected.
   shows a password row and sends nothing until a password has been typed, so the server never holds a private room
   without one (the select keeps showing Private meanwhile; `pending` in `renderRoom`). Joining a locked room opens
   `#pw-dialog`; a wrong password is shown inside it.
+  Popovers (your colour palette, the "i" listing the active curses, each curse's description) share one mechanism: a button with
+  `data-pop="<id of the popover>"`, `openPop` holds the open one, `applyPops()` shows it; a click elsewhere or Escape closes it.
+  The host ticks curses in `#curses-dialog`; the row in the options shows the count for everyone.
 - The end screen text depends on `snap.mode`. In endless mode it shows waves cleared
   (`wave − 1`) and a best-so-far per field size and difficulty, kept in a JS object
   (`bestCleared`) for the page session only. Nothing is saved on the server or in

@@ -107,13 +107,17 @@ function renderRoom() {
   const host = room.host === myName, st = room.settings;
   $("room-title").textContent = room.title;
   $("room-players").replaceChildren(...room.players.map((n, i) => {
-    const mine = n === myName, dot = el("i", { className: "dot" });
+    const mine = n === myName, dot = el(mine ? "button" : "i", { className: "dot" });
     dot.style.background = PLAYER_COLOURS[room.colours[i]];
+    if (mine) { // your own dot opens the palette
+      dot.type = "button"; dot.title = "Change your colour";
+      dot.dataset.pop = "colour-pop"; dot.setAttribute("aria-haspopup", "true"); dot.setAttribute("aria-expanded", "false");
+    }
     const li = el("li", {}, el("span", { className: "who" }, dot, n), el("span", { className: "muted", textContent: n === room.host ? "Host" : "Ready" }));
-    if (mine) li.append(el("div", { className: "swatches", role: "group", ariaLabel: "Your colour" }, ...PLAYER_COLOURS.map((c, k) => {
+    if (mine) li.append(el("div", { className: "pop swatches", id: "colour-pop", role: "group", ariaLabel: "Your colour", hidden: true }, ...PLAYER_COLOURS.map((c, k) => {
       const holder = room.players[room.colours.indexOf(k)], taken = holder !== undefined && holder !== myName;
       const b = el("button", { type: "button", className: "swatch", title: taken ? `${holder} has this one` : "Choose this colour",
-        disabled: taken, onclick: () => send({ t: "colour", colour: k }) });
+        disabled: taken, onclick: () => { send({ t: "colour", colour: k }); openPop = null; applyPops(); } });
       b.style.background = c; b.setAttribute("aria-pressed", String(k === room.colours[i]));
       return b;
     })));
@@ -130,7 +134,13 @@ function renderRoom() {
     v.hidden = host; sel.hidden = !host;
   }
   for (const box of document.querySelectorAll("#curse-list input")) { box.checked = st.curses.includes(box.dataset.curse); box.disabled = !host; }
-  $("curse-count").textContent = st.curses.length ? `${st.curses.length} active` : "";
+  $("curse-count").textContent = st.curses.length ? `${st.curses.length} active` : "None";
+  $("curses-edit").hidden = !host;
+  if (!host) closeCursesDialog();
+  const active = st.curses.map(k => content.curses[k]);
+  $("curses-sum").replaceChildren(...(active.length
+    ? active.map(c => el("p", {}, el("b", { textContent: c.name }), " " + c.desc))
+    : [el("p", { textContent: "No curses are active." })]));
   const askPassword = host && $("privacy").value === "private";
   $("password-row").hidden = !askPassword;
   $("room-password").placeholder = room.locked ? "Set (type to change)" : "Required";
@@ -138,6 +148,7 @@ function renderRoom() {
   $("start").hidden = !host;
   $("room-wait").hidden = host;
   $("again").hidden = !host; $("end-wait").hidden = host;
+  applyPops();
   refreshWorldInfo();
   if (room.status === "waiting" || (room.status === "over" && !map)) show("room");
 }
@@ -166,26 +177,40 @@ for (const id of ["difficulty", "map-size", "mode", "privacy"]) $(id).onchange =
 $("room-password").onchange = pushSettings;
 $("room-password").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
 
-// Curses: a checkbox for each, with an "i" that opens its description (the way the "?" opens the shortcuts).
+// Popovers (the colour palette, the curse summary, each curse's description) are all the same thing: a button with
+// data-pop naming the element it opens. One is open at a time; a click elsewhere or Escape closes it.
+let openPop = null;
+function applyPops() {
+  for (const btn of document.querySelectorAll("[data-pop]")) {
+    const pop = $(btn.dataset.pop), open = !!pop && btn.dataset.pop === openPop;
+    if (pop) pop.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+  }
+}
+document.addEventListener("click", e => {
+  const btn = e.target.closest("[data-pop]");
+  if (btn) openPop = openPop === btn.dataset.pop ? null : btn.dataset.pop;
+  else if (!e.target.closest(".pop")) openPop = null;
+  applyPops();
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && openPop) { openPop = null; applyPops(); } });
+
+// Curses: the host ticks them in a window; each has an "i" with what it does (like the "?" for the shortcuts).
 function buildCurses() {
   $("curse-list").replaceChildren(...Object.entries(content.curses).map(([id, c]) => {
     const box = el("input", { type: "checkbox", onchange: pushSettings });
     box.dataset.curse = id;
-    const desc = el("p", { className: "curse-desc", id: `curse-${id}`, hidden: true, textContent: c.desc });
-    const info = el("button", { type: "button", className: "curse-info", textContent: "i", title: `What ${c.name} does` });
-    info.setAttribute("aria-haspopup", "true"); info.setAttribute("aria-expanded", "false"); info.setAttribute("aria-controls", desc.id);
-    info.onclick = () => curseInfo(desc.hidden ? id : null);
+    const desc = el("p", { className: "pop", id: `curse-${id}`, hidden: true, textContent: c.desc });
+    const info = el("button", { type: "button", className: "info-btn", textContent: "i", title: `What ${c.name} does` });
+    info.dataset.pop = desc.id; info.setAttribute("aria-haspopup", "true"); info.setAttribute("aria-expanded", "false");
     return el("li", {}, el("label", {}, box, el("span", { textContent: c.name })), info, desc);
   }));
 }
-function curseInfo(which) { // an id, or null to close them all
-  for (const info of document.querySelectorAll(".curse-info")) {
-    const desc = $(info.getAttribute("aria-controls")), open = desc.id === `curse-${which}`;
-    desc.hidden = !open; info.setAttribute("aria-expanded", String(open));
-  }
-}
-document.addEventListener("pointerdown", e => { if (!e.target.closest("#curse-list")) curseInfo(null); }, true);
-document.addEventListener("keydown", e => { if (e.key === "Escape") curseInfo(null); });
+const closeCursesDialog = () => { if ($("curses-dialog").open) $("curses-dialog").close(); };
+$("curses-edit").onclick = () => $("curses-dialog").showModal();
+$("curses-done").onclick = closeCursesDialog;
+$("curses-dialog").onclick = e => { if (e.target === $("curses-dialog")) closeCursesDialog(); }; // a click on the backdrop
+$("curses-dialog").onclose = () => { openPop = null; applyPops(); };
 
 // Joining a locked war room asks for its password first.
 let pwRoom = null;
