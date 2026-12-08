@@ -1,5 +1,6 @@
 """Rooms, the client protocol and the real-time game loop."""
 import asyncio
+import hmac
 import json
 import logging
 import time
@@ -15,6 +16,8 @@ BROADCAST_EVERY = 2  # ticks, so 10 snapshots per second
 MAX_ROOMS = 50
 EMPTY_ROOM_TTL = 120.0
 RESERVED = {"system"}
+PRIVACY = ("public", "private", "solo")  # solo: not listed and nobody else can join
+MAX_PASSWORD = 32
 
 
 def clean_name(raw):
@@ -56,6 +59,7 @@ class Session:
         self.conn = conn
         self.name = None
         self.room = None
+        self.colour = None  # index into C.PALETTE while in a room
         self.tokens = 40.0
         self.last_msg = time.monotonic()
 
@@ -73,6 +77,13 @@ class Session:
         return True
 
 
+def _clean_curses(value):
+    """A list of curse ids from the client, checked and put in the order of C.CURSES. Anything odd is refused."""
+    if not isinstance(value, list) or not all(isinstance(c, str) and c in C.CURSES for c in value):
+        raise Rejected("Unknown curse.")
+    return [k for k in C.CURSES if k in value]
+
+
 class Room:
     def __init__(self, rid, title):
         self.id = rid
@@ -81,6 +92,10 @@ class Room:
         self.game = None
         self.task = None
         self.empty_since = None
+        # What the host has chosen for the next battle. Everyone in the room sees it; only the host changes it.
+        self.settings = {"difficulty": "veteran", "mode": "campaign", "map": mapgen.clean_options(None),
+                         "privacy": "public", "curses": []}
+        self.password = None  # set exactly when privacy is "private"; never sent to clients
 
     @property
     def host(self):
@@ -99,16 +114,30 @@ class Room:
 
     def info(self):
         return {"t": "room", "id": self.id, "title": self.title, "host": self.host,
-                "status": self.status, "players": [s.name for s in self.members]}
+                "status": self.status, "players": [s.name for s in self.members],
+                "colours": [s.colour for s in self.members],
+                "settings": self.settings, "locked": self.settings["privacy"] == "private"}
 
     def system(self, text):
         self.broadcast({"t": "chat", "from": None, "text": text})
 
-    def start(self, difficulty="veteran", map_options=None, mode="campaign"):
+    def taken_colours(self):
+        """Colours in use here: the members', and in a running battle every seat's, absent players included."""
+        taken = {s.colour for s in self.members}
+        if self.game and not self.game.over:
+            taken |= {p.colour for p in self.game.players.values()}
+        return taken
+
+    def free_colour(self):
+        taken = self.taken_colours()
+        return next(c for c in range(len(C.PALETTE)) if c not in taken)
+
+    def start(self, difficulty="veteran", map_options=None, mode="campaign", curses=()):
         self.stop()
-        self.game = Game([s.name for s in self.members], difficulty=difficulty, map_options=map_options, mode=mode)
-        log.info("room %s: battle started, seed %s, mode=%s, %s", self.id, self.game.map["seed"], mode,
-                 " ".join(f"{k}={v}" for k, v in self.game.map["options"].items()))
+        self.game = Game([s.name for s in self.members], difficulty=difficulty, map_options=map_options, mode=mode,
+                         curses=curses, colours={s.name: s.colour for s in self.members})
+        log.info("room %s: battle started, seed %s, mode=%s, %s curses=%s", self.id, self.game.map["seed"], mode,
+                 " ".join(f"{k}={v}" for k, v in self.game.map["options"].items()), ",".join(curses) or "none")
         self.broadcast(self.info())
         self.broadcast({"t": "start", "map": self.game.map})
         self.broadcast(self.game.snapshot() | {"events": []})
@@ -188,7 +217,10 @@ class Lobby:
         if kind == "create":
             return self._create(s)
         if kind == "join":
-            return self._join(s, _int(msg, "room"))
+            password = msg.get("password")
+            if password is not None and not isinstance(password, str):
+                raise Rejected("Malformed command.")
+            return self._join(s, _int(msg, "room"), password)
         room = s.room
         if room is None:
             raise Rejected("You are not in a war room.")
@@ -202,24 +234,53 @@ class Lobby:
             if text:
                 room.broadcast({"t": "chat", "from": s.name, "text": text})
             return
+        if kind == "colour":
+            colour = _int(msg, "colour")
+            if room.status == "playing":
+                raise Rejected("Colours are chosen before the battle begins.")
+            if colour not in range(len(C.PALETTE)):
+                raise Rejected("Unknown colour.")
+            if any(m is not s and m.colour == colour for m in room.members):
+                raise Rejected("Another defender has that colour.")
+            s.colour = colour
+            return room.broadcast(room.info())
+        if kind == "settings":
+            if s.name != room.host:
+                raise Rejected("Only the host can change the options.")
+            if room.status == "playing":
+                raise Rejected("A battle is already under way.")
+            self._apply_settings(room, msg)
+            room.broadcast(room.info())
+            return self._publish_rooms()
         if kind == "start":
             if s.name != room.host:
                 raise Rejected("Only the host can start the battle.")
             if room.status == "playing":
                 raise Rejected("A battle is already under way.")
-            difficulty = msg.get("difficulty", "veteran")
-            if difficulty not in list(C.DIFFICULTIES):
+            # Fields in the message override the room's settings for this battle only.
+            difficulty = msg.get("difficulty", room.settings["difficulty"])
+            if not isinstance(difficulty, str) or difficulty not in C.DIFFICULTIES:
                 raise Rejected("Unknown difficulty.")
             try:
-                map_options = mapgen.clean_options(msg.get("map"))
+                map_options = mapgen.clean_options(msg["map"] if "map" in msg else room.settings["map"])
             except ValueError as err:
                 raise Rejected(str(err))
-            mode = msg.get("mode", "campaign")
+            mode = msg.get("mode", room.settings["mode"])
             if not isinstance(mode, str) or mode not in C.MODES:
                 raise Rejected("Unknown game mode.")
-            if mode == "pvp" and len(room.members) < C.PVP_MIN_PLAYERS:
-                raise Rejected(f"A PvP battle needs at least {C.PVP_MIN_PLAYERS} players.")
-            room.start(difficulty, map_options, mode)
+            curses = _clean_curses(msg["curses"] if "curses" in msg else room.settings["curses"])
+            solo = room.settings["privacy"] == "solo"
+            if mode == "pvp" and (solo or len(room.members) < C.PVP_MIN_PLAYERS):
+                raise Rejected("A solo war room cannot hold a PvP battle." if solo else
+                               f"A PvP battle needs at least {C.PVP_MIN_PLAYERS} players.")
+            if solo:  # a solo battle is the host's alone: anyone else still in the room is sent back to the list
+                for other in [m for m in room.members if m is not s]:
+                    room.members.remove(other)
+                    other.room = None
+                    other.send({"t": "error", "msg": "The host began a solo battle."})
+                    other.send({"t": "left"})
+                    other.send(self._room_list())
+            room.start(difficulty, map_options, mode, curses)
             return self._publish_rooms()
         game = room.game
         if game is None:
@@ -260,7 +321,7 @@ class Lobby:
         s.send({"t": "welcome", "name": name, "protocol": C.PROTOCOL, "content": {
             "towers": C.TOWERS, "troops": C.TROOPS, "enemies": C.ENEMIES, "maxWaves": C.MAX_WAVES,
             "maxRank": C.MAX_RANK, "pvpHealth": C.PVP_CITADEL_HEALTH,
-            "maxPlayers": C.MAX_PLAYERS, "sellRefund": C.SELL_REFUND,
+            "maxPlayers": C.MAX_PLAYERS, "palette": C.PALETTE, "sellRefund": C.SELL_REFUND, "curses": C.CURSES,
             "relicBonus": C.RELIC_RANGE_BONUS, "strikeCooldown": C.STRIKE_COOLDOWN,
             "strikeRadius": C.STRIKE_RADIUS}})
         s.send(self._room_list())
@@ -276,12 +337,20 @@ class Lobby:
         self.rooms[rid] = Room(rid, f"{s.name}'s war room")
         self._join(s, rid)
 
-    def _join(self, s, rid):
+    def _join(self, s, rid, password=None):
         if s.room:
             raise Rejected("Leave your current war room first.")
         room = self.rooms.get(rid)
         if room is None:
             raise Rejected("That war room has closed.")
+        privacy = room.settings["privacy"]
+        if privacy == "solo" and not (room.game and any(
+                seat.casefold() == s.name.casefold() for seat in room.game.players)):
+            # Only a player already seated in the running battle may come back. Same words as a closed room.
+            raise Rejected("That war room has closed.")
+        if privacy == "private" and not (
+                password is not None and hmac.compare_digest(password.encode(), room.password.encode())):
+            raise Rejected("Wrong password." if password else "That war room needs a password.")
         if len(room.members) >= C.MAX_PLAYERS:
             raise Rejected("That war room is full.")
         # Seats are matched case-insensitively so a returning player gets theirs back.
@@ -289,7 +358,11 @@ class Lobby:
             for seat in room.game.players:
                 if seat.casefold() == s.name.casefold():
                     s.name = seat
-            room.game.add_player(s.name)
+            seat_colour = room.game.players[s.name].colour if s.name in room.game.players else None
+            s.colour = seat_colour if seat_colour is not None else room.free_colour()
+            room.game.add_player(s.name, s.colour)
+        else:
+            s.colour = room.free_colour()
         s.room = room
         room.members.append(s)
         room.empty_since = None
@@ -300,6 +373,40 @@ class Lobby:
             s.send(room.game.snapshot() | {"events": []})
         room.system(f"{s.name} has joined.")
         self._publish_rooms()
+
+    def _apply_settings(self, room, msg):
+        """Validate everything first, then change everything, so a refused message changes nothing."""
+        settings = dict(room.settings)
+        if "difficulty" in msg:
+            if not isinstance(msg["difficulty"], str) or msg["difficulty"] not in C.DIFFICULTIES:
+                raise Rejected("Unknown difficulty.")
+            settings["difficulty"] = msg["difficulty"]
+        if "mode" in msg:
+            if not isinstance(msg["mode"], str) or msg["mode"] not in C.MODES:
+                raise Rejected("Unknown game mode.")
+            settings["mode"] = msg["mode"]
+        if "map" in msg:
+            try:
+                settings["map"] = mapgen.clean_options(msg["map"])
+            except ValueError as err:
+                raise Rejected(str(err))
+        if "curses" in msg:
+            settings["curses"] = _clean_curses(msg["curses"])
+        password = room.password
+        if "privacy" in msg:
+            if not isinstance(msg["privacy"], str) or msg["privacy"] not in PRIVACY:
+                raise Rejected("Unknown privacy setting.")
+            settings["privacy"] = msg["privacy"]
+        if settings["privacy"] == "private":
+            if "password" in msg:
+                if not isinstance(msg["password"], str) or not 1 <= len(msg["password"]) <= MAX_PASSWORD:
+                    raise Rejected(f"A password is 1 to {MAX_PASSWORD} characters.")
+                password = msg["password"]
+            if not password:
+                raise Rejected("Set a password for a private war room.")
+        else:
+            password = None
+        room.settings, room.password = settings, password
 
     def _leave(self, s):
         room, s.room = s.room, None
@@ -330,7 +437,8 @@ class Lobby:
     def _room_list(self):
         return {"t": "rooms", "rooms": [
             {"id": r.id, "title": r.title, "players": len(r.members), "status": r.status,
-             "wave": r.game.wave if r.game else 0} for r in self.rooms.values()]}
+             "wave": r.game.wave if r.game else 0, "locked": r.settings["privacy"] == "private"}
+            for r in self.rooms.values() if r.settings["privacy"] != "solo"]}
 
     def _publish_rooms(self):
         listing = self._room_list()

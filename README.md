@@ -48,7 +48,8 @@ Settings: `PORT` (default 8080), `HOST` (default 0.0.0.0).
 
 Every tower has a speed upgrade (fire rate), a power upgrade (damage) and a range upgrade, three ranks each.
 Towers occasionally break down at the start of a wave (1 in 100 each); click a tower to see its stats,
-upgrade it, or repair it for 15% of its price.
+upgrade it, or repair it: 20% of its price plus 25% of whatever you spent upgrading it, so a well-upgraded tower costs real money to fix.
+The host can switch on **curses** in the room for extra challenges; the first, Unmending, forbids repairs altogether.
 Click `?` at the top right of the battle screen for all the keyboard shortcuts.
 
 PvP troops (cost, then what they trade): `~` opens the Troops tab, `1`-`5` picks one, and each click on a

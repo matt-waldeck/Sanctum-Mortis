@@ -2,18 +2,18 @@
 (() => {
 const $ = id => document.getElementById(id);
 const TAU = Math.PI * 2;
-const PLAYER_COLOURS = ["#d8a93c", "#4fa3c7", "#b4524a", "#7fae57", "#9a77c4", "#d9d3c1"];
+let PLAYER_COLOURS = ["#d8a93c", "#4fa3c7", "#b4524a", "#7fae57", "#9a77c4", "#d9d3c1"];
 const BIOMES = {
   ash:    { ground: "#36312c", speck: "#4a433b", path: "#6a5b49", edge: "#221d19", rock: "#7a6f62", label: "Ash wastes" },
   ice:    { ground: "#46525a", speck: "#63737d", path: "#8b8f8c", edge: "#2a3136", rock: "#a9bcc6", label: "Frozen hive" },
   rust:   { ground: "#47281c", speck: "#5e3826", path: "#8a6440", edge: "#2b160f", rock: "#8e5a3c", label: "Rust desert" },
   blight: { ground: "#2b3524", speck: "#3d4a2f", path: "#5f5a3c", edge: "#171e13", rock: "#6c7a4a", label: "Blight marsh" },
 };
-const PROTOCOL = 5; // must match content.PROTOCOL on the server
+const PROTOCOL = 6; // must match content.PROTOCOL on the server
 const SIZE_LABELS = { small: "Small", medium: "Medium", large: "Large" };
 const MODES = { first: "Nearest the citadel", last: "Furthest back", strong: "Toughest" };
 
-let ws, content, myName = "", room = null, wasIdentified = false, rejoin = null, retries = 0;
+let ws, content, myName = "", roomPassword = null, room = null, wasIdentified = false, rejoin = null, retries = 0;
 let map = null, terrain = null, snap = null, prev = null, snapAt = 0, snapGap = 100;
 let tab = "towers", troopKind = null;
 let buildKind = null, striking = false, selectedId = null, hover = null, effects = [], flash = 0, shiftDown = false;
@@ -43,25 +43,26 @@ function send(msg) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.st
 function handle(m) {
   switch (m.t) {
     case "welcome":
-      myName = m.name; content = m.content; wasIdentified = true; retries = 0;
+      myName = m.name; content = m.content; PLAYER_COLOURS = content.palette; buildCurses(); wasIdentified = true; retries = 0;
       $("stale").hidden = m.protocol === PROTOCOL;
       $("offline").hidden = true; $("who").textContent = myName;
       buildArmoury();
       room = null; show("lobby");
-      if (rejoin !== null) { send({ t: "join", room: rejoin }); rejoin = null; }
+      if (rejoin !== null) { send({ t: "join", room: rejoin, password: roomPassword }); rejoin = null; }
       break;
     case "rooms": renderRooms(m.rooms); break;
     case "room":
-      if (m.you) { myName = m.you; $("chat-log").replaceChildren(); map = snap = prev = null; }
+      if (m.you) { myName = m.you; $("chat-log").replaceChildren(); map = snap = prev = null; closePasswordDialog(); }
       room = m; renderRoom();
       break;
-    case "left": room = null; map = snap = prev = null; show("lobby"); break;
+    case "left": room = null; roomPassword = null; map = snap = prev = null; show("lobby"); break;
     case "start": startBattle(m.map); break;
     case "state": onState(m); break;
     case "chat": addChat(m.from, m.text); break;
     case "error":
       if (!wasIdentified) { $("login-error").textContent = m.msg; ws.close(); }
       else if (!$("offline").hidden) ws.close(); // old connection still holds our name
+      else if ($("pw-dialog").open) $("pw-error").textContent = m.msg;
       else toast(m.msg);
       break;
   }
@@ -87,24 +88,117 @@ function renderRooms(rooms) {
   const items = rooms.map(r => {
     const status = r.status === "waiting" ? "Mustering" : r.status === "playing" ? `Fighting, wave ${r.wave}` : "Battle over";
     const join = el("button", { textContent: "Join", disabled: r.players >= content.maxPlayers,
-      onclick: () => send({ t: "join", room: r.id }) });
+      onclick: () => r.locked ? openPasswordDialog(r) : send({ t: "join", room: r.id }) });
     return el("li", {}, el("span", {}, el("b", { textContent: r.title }),
-      el("div", { className: "muted small", textContent: `${r.players}/${content.maxPlayers} defenders. ${status}` })), join);
+      el("div", { className: "muted small", textContent: `${r.players}/${content.maxPlayers} defenders. ${status}${r.locked ? ". Password required" : ""}` })), join);
   });
   if (!items.length) items.push(el("li", { className: "muted", textContent: "No war rooms are open yet." }));
   $("rooms").replaceChildren(...items);
 }
+const PRIVACY_NOTES = {
+  public: "Anyone can see this war room and join it.",
+  private: "Listed, but joining needs the password.",
+  solo: "Hidden from the list. Nobody else can join, and anyone still here is removed when the battle begins.",
+};
+// The room's options as the server holds them. The host edits the dropdowns; everyone else reads the text beside them.
 function renderRoom() {
-  const host = room.host === myName;
+  const host = room.host === myName, st = room.settings;
   $("room-title").textContent = room.title;
-  $("room-players").replaceChildren(...room.players.map(n =>
-    el("li", {}, el("span", { textContent: n }), el("span", { className: "muted", textContent: n === room.host ? "Host" : "Ready" }))));
-  for (const e of document.querySelectorAll("#room .host-only")) e.hidden = !host;
+  $("room-players").replaceChildren(...room.players.map((n, i) => {
+    const mine = n === myName, dot = el("i", { className: "dot" });
+    dot.style.background = PLAYER_COLOURS[room.colours[i]];
+    const li = el("li", {}, el("span", { className: "who" }, dot, n), el("span", { className: "muted", textContent: n === room.host ? "Host" : "Ready" }));
+    if (mine) li.append(el("div", { className: "swatches", role: "group", ariaLabel: "Your colour" }, ...PLAYER_COLOURS.map((c, k) => {
+      const holder = room.players[room.colours.indexOf(k)], taken = holder !== undefined && holder !== myName;
+      const b = el("button", { type: "button", className: "swatch", title: taken ? `${holder} has this one` : "Choose this colour",
+        disabled: taken, onclick: () => send({ t: "colour", colour: k }) });
+      b.style.background = c; b.setAttribute("aria-pressed", String(k === room.colours[i]));
+      return b;
+    })));
+    return li;
+  }));
+  const pending = host && $("privacy").value === "private" && st.privacy !== "private"; // waiting on a password
+  if (!(host && document.activeElement && document.activeElement.matches("#room select"))) { // do not yank a menu that is open
+    $("difficulty").value = st.difficulty; $("map-size").value = st.map.size; $("mode").value = st.mode;
+    if (!pending) $("privacy").value = st.privacy;
+  }
+  for (const v of document.querySelectorAll("#room .opt-value")) {
+    const sel = $(v.dataset.for);
+    v.textContent = sel.options[sel.selectedIndex].text;
+    v.hidden = host; sel.hidden = !host;
+  }
+  for (const box of document.querySelectorAll("#curse-list input")) { box.checked = st.curses.includes(box.dataset.curse); box.disabled = !host; }
+  $("curse-count").textContent = st.curses.length ? `${st.curses.length} active` : "";
+  const askPassword = host && $("privacy").value === "private";
+  $("password-row").hidden = !askPassword;
+  $("room-password").placeholder = room.locked ? "Set (type to change)" : "Required";
+  $("privacy-note").textContent = PRIVACY_NOTES[host ? $("privacy").value : st.privacy];
+  $("start").hidden = !host;
   $("room-wait").hidden = host;
   $("again").hidden = !host; $("end-wait").hidden = host;
   refreshWorldInfo();
   if (room.status === "waiting" || (room.status === "over" && !map)) show("room");
 }
+// Host: send the dropdowns. A move to Private waits until a password has been typed, so the room is never
+// left "private" without one; until then the server keeps the previous privacy.
+function pushSettings() {
+  if (!room || room.host !== myName) return;
+  const pw = $("room-password").value;
+  let privacy = $("privacy").value;
+  if (privacy === "private" && !pw && !room.locked) privacy = room.settings.privacy;
+  const msg = { t: "settings", difficulty: $("difficulty").value, mode: $("mode").value,
+    map: { size: $("map-size").value }, privacy,
+    curses: [...document.querySelectorAll("#curse-list input:checked")].map(b => b.dataset.curse) };
+  if (privacy === "private" && pw) msg.password = pw;
+  send(msg);
+  if (msg.password) { roomPassword = pw; $("room-password").value = ""; }
+  if (privacy !== "private") roomPassword = null;
+}
+for (const id of ["difficulty", "map-size", "mode", "privacy"]) $(id).onchange = () => {
+  pushSettings();
+  if (id === "privacy") {
+    renderRoom();
+    if ($("privacy").value === "private" && !room.locked) $("room-password").focus();
+  }
+};
+$("room-password").onchange = pushSettings;
+$("room-password").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
+
+// Curses: a checkbox for each, with an "i" that opens its description (the way the "?" opens the shortcuts).
+function buildCurses() {
+  $("curse-list").replaceChildren(...Object.entries(content.curses).map(([id, c]) => {
+    const box = el("input", { type: "checkbox", onchange: pushSettings });
+    box.dataset.curse = id;
+    const desc = el("p", { className: "curse-desc", id: `curse-${id}`, hidden: true, textContent: c.desc });
+    const info = el("button", { type: "button", className: "curse-info", textContent: "i", title: `What ${c.name} does` });
+    info.setAttribute("aria-haspopup", "true"); info.setAttribute("aria-expanded", "false"); info.setAttribute("aria-controls", desc.id);
+    info.onclick = () => curseInfo(desc.hidden ? id : null);
+    return el("li", {}, el("label", {}, box, el("span", { textContent: c.name })), info, desc);
+  }));
+}
+function curseInfo(which) { // an id, or null to close them all
+  for (const info of document.querySelectorAll(".curse-info")) {
+    const desc = $(info.getAttribute("aria-controls")), open = desc.id === `curse-${which}`;
+    desc.hidden = !open; info.setAttribute("aria-expanded", String(open));
+  }
+}
+document.addEventListener("pointerdown", e => { if (!e.target.closest("#curse-list")) curseInfo(null); }, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape") curseInfo(null); });
+
+// Joining a locked war room asks for its password first.
+let pwRoom = null;
+function openPasswordDialog(r) {
+  pwRoom = r.id; $("pw-title").textContent = r.title; $("pw-input").value = ""; $("pw-error").textContent = "";
+  $("pw-dialog").showModal();
+}
+function closePasswordDialog() { if ($("pw-dialog").open) $("pw-dialog").close(); }
+$("pw-form").onsubmit = e => {
+  e.preventDefault();
+  $("pw-error").textContent = "";
+  roomPassword = $("pw-input").value;
+  send({ t: "join", room: pwRoom, password: roomPassword });
+};
+$("pw-cancel").onclick = () => { roomPassword = null; closePasswordDialog(); };
 function addChat(from, text) {
   const log = $("chat-log");
   log.append(from ? el("div", {}, el("b", { textContent: from + ": " }), text) : el("div", { className: "system", textContent: text }));
@@ -131,6 +225,8 @@ function refreshWorldInfo() {
   const label = snap && [...$("difficulty").options].find(o => o.value === snap.difficulty);
   $("world-diff").textContent = label ? label.text : (snap ? snap.difficulty : "");
   $("world-host").textContent = room ? room.host : "";
+  const curses = (snap && snap.curses || []).map(k => content.curses[k].name);
+  $("world-curses").textContent = curses.join(", "); $("world-curses-row").hidden = !curses.length;
 }
 
 // ---------------------------------------------------------------- battle state
@@ -180,7 +276,9 @@ const troopRanks = kind => {
   return (p && p.ranks && p.ranks[i]) || [0, 0];
 };
 const towerById = id => snap && snap.towers.find(t => t[0] === id);
-const colourOf = name => PLAYER_COLOURS[Math.max(0, snap.players.findIndex(p => p.name === name)) % PLAYER_COLOURS.length];
+// A seat's colour is the one its player chose in the room (the server sends it with each player).
+const seatColour = i => { const q = snap && snap.players[i]; return PLAYER_COLOURS[(q ? q.colour : Math.max(0, i)) % PLAYER_COLOURS.length]; };
+const colourOf = name => seatColour(snap.players.findIndex(p => p.name === name));
 
 function changed(key, value) {
   const s = JSON.stringify(value);
@@ -216,10 +314,12 @@ function trackRow(d, track, rank, base, p, hint, run, locked = false) {
   if (!t) return null;
   const next = t.steps[rank], now = fmt(rankedStat(t, base, rank), t.stat);
   if (!next) return el("button", { textContent: `${t.label} ${now}: fully upgraded`, disabled: true });
-  return el("button", { textContent: `${t.label} ${now} \u2192 ${fmt(next.value, t.stat)}  (${next.cost})  [${hint}]`,
-    disabled: locked || p.req < next.cost, onclick: run });
+  const cost = priced(next.cost);
+  return el("button", { textContent: `${t.label} ${now} \u2192 ${fmt(next.value, t.stat)}  (${cost})  [${hint}]`,
+    disabled: locked || p.req < cost, onclick: run });
 }
-const affordable = (d, ranks, p) => ["speed", "power", "range"].map((k, i) => !!(d.tracks[k] && d.tracks[k].steps[ranks[i]] && p.req >= d.tracks[k].steps[ranks[i]].cost));
+const priced = cost => Math.round(cost * ((snap && snap.costMult) || 1)); // upgrade prices under the Ruinous Toll curse
+const affordable = (d, ranks, p) => ["speed", "power", "range"].map((k, i) => !!(d.tracks[k] && d.tracks[k].steps[ranks[i]] && p.req >= priced(d.tracks[k].steps[ranks[i]].cost)));
 
 function renderTroopBox(box, p) {
   const kind = troopKind, d = content.troops[kind], ranks = troopRanks(kind);
@@ -257,11 +357,12 @@ function renderSelected() {
 }
 // The popup beside a selected tower: current stats, repair, upgrades, targeting and dismantling.
 function renderTowerPop(t, p) {
-  const [id, kind, x, y, speed, power, owner, mode, , invested, reach = 0, broken = 0] = t;
+  const [id, kind, x, y, speed, power, owner, mode, , invested, reach = 0, repairCost = 0] = t, broken = repairCost > 0;
   const d = content.towers[kind], pop = $("tower-pop");
+  const noRepairs = (snap.curses || []).includes("unmending");
   const ownerOnline = snap.players.some(q => q.name === owner && q.online);
   const command = owner === myName || (!isPvp() && !ownerOnline);
-  if (changed("pop", [id, speed, power, reach, mode, owner, command, broken, p.req >= d.repair, affordable(d, [speed, power, reach], p)])) {
+  if (changed("pop", [id, speed, power, reach, mode, owner, command, repairCost, p.req >= repairCost, noRepairs, affordable(d, [speed, power, reach], p)])) {
     const relic = map.tiles[y][x] === "*";
     const stack = el("div", { className: "stack" });
     if (command) {
@@ -277,8 +378,10 @@ function renderTowerPop(t, p) {
       el("h3", { textContent: d.name }),
       el("p", { className: "muted", textContent: `Held by ${owner}${relic ? ". Hallowed ground: +25% range" : ""}` })];
     if (broken) {
-      parts.push(el("p", { className: "broken", textContent: "Broken down. It does nothing until repaired." }));
-      if (command) parts.push(el("button", { className: "repair", textContent: `Repair (${d.repair}) [F]`, disabled: p.req < d.repair,
+      parts.push(el("p", { className: "broken", textContent: noRepairs
+        ? "Broken down for good. The Unmending curse forbids repairs: dismantle it and build again."
+        : "Broken down. It does nothing until repaired." }));
+      if (command && !noRepairs) parts.push(el("button", { className: "repair", textContent: `Repair (${repairCost}) [F]`, disabled: p.req < repairCost,
         onclick: () => send({ t: "repair", id: selectedId }) }));
     }
     parts.push(el("p", { textContent: statLine(towerStats(kind, speed, power, reach)) }), stack, row);
@@ -372,8 +475,8 @@ function buildArmoury() {
     const icon = el("canvas", { width: 68, height: 68 });
     const g = icon.getContext("2d");
     g.scale(68, 68);
-    if (troops) drawTroop(g, kind, 0.5, 0.5, -Math.PI / 2, 0, 1, PLAYER_COLOURS[Math.max(0, meIndex())]);
-    else drawTower(g, kind, 0.5, 0.5, [0, 0, 0], -Math.PI / 2, PLAYER_COLOURS[0], 0);
+    if (troops) drawTroop(g, kind, 0.5, 0.5, -Math.PI / 2, 0, 1, seatColour(meIndex()));
+    else drawTower(g, kind, 0.5, 0.5, [0, 0, 0], -Math.PI / 2, seatColour(meIndex()), 0);
     const b = el("button", { title: d.desc, onclick: () => (troops ? pickTroop : pick)(kind) }, icon,
       el("span", {}, `${i + 1}. ${d.name}`, el("em", { textContent: d.cost })));
     b.dataset.kind = kind;
@@ -427,8 +530,11 @@ $("login-form").onsubmit = e => {
   if (!ws || ws.readyState === WebSocket.CLOSED) connect($("name").value);
 };
 $("create").onclick = () => send({ t: "create" });
-$("start").onclick = $("again").onclick = () =>
-  send({ t: "start", difficulty: $("difficulty").value, mode: $("mode").value, map: { size: $("map-size").value } });
+$("start").onclick = () => {
+  if ($("privacy").value === "private" && !room.locked) { toast("Set a password first."); $("room-password").focus(); return; }
+  send({ t: "start" }); // the server uses the options it holds for the room
+};
+$("again").onclick = () => send({ t: "start" });
 for (const b of document.querySelectorAll(".leave")) b.onclick = () => send({ t: "leave" });
 $("call").onclick = () => send({ t: "call" });
 $("strike").onclick = toggleStrike;
@@ -575,7 +681,7 @@ function paintTerrain() {
   g.globalAlpha = 1;
   if (map.claims) { // each player's ground, faintly tinted in their colour
     map.claims.forEach((row, y) => [...row].forEach((c, x) => {
-      if (c !== ".") { g.fillStyle = PLAYER_COLOURS[+c % PLAYER_COLOURS.length]; g.globalAlpha = 0.17; g.fillRect(x, y, 1, 1); }
+      if (c !== ".") { g.fillStyle = seatColour(+c); g.globalAlpha = 0.17; g.fillRect(x, y, 1, 1); }
     }));
     g.globalAlpha = 1;
   }
@@ -891,7 +997,7 @@ function rangeCircle(g, x, y, r, min, good) {
 }
 
 function drawLiveCitadel(g, cx, cy, i, time) {
-  const q = snap.players[i], colour = PLAYER_COLOURS[i % PLAYER_COLOURS.length];
+  const q = snap.players[i], colour = seatColour(i);
   g.save();
   if (q && !q.alive) g.globalAlpha = 0.35;
   drawCitadel(g, cx + 0.5, cy + 0.5, colour);
@@ -915,7 +1021,7 @@ function frame(now) {
 
   const selected = selectedId !== null && towerById(selectedId);
   if (isPvp() && buildKind) { // show whose ground this is while placing
-    g.fillStyle = PLAYER_COLOURS[meIndex() % PLAYER_COLOURS.length] + "30";
+    g.fillStyle = seatColour(meIndex()) + "30";
     map.claims.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === String(meIndex())) g.fillRect(x, y, 1, 1); });
   }
   if (selected) {
@@ -930,7 +1036,7 @@ function frame(now) {
   for (const [id, kind, lane, d, hp, flags, from] of snap.enemies) {
     const before = prev && prev.byId.get(id);
     const p = enemyPosition(lane, before ? before[3] + (d - before[3]) * alpha : d);
-    if (from >= 0) drawTroop(g, kind, p.x, p.y, p.angle, time, id, PLAYER_COLOURS[from % PLAYER_COLOURS.length]);
+    if (from >= 0) drawTroop(g, kind, p.x, p.y, p.angle, time, id, seatColour(from));
     else drawEnemy(g, kind, p.x, p.y, p.angle, time, id);
     if (flags & 1) disc(g, p.x, p.y, 0.3, "#6fd6e033", "#9ff2f8aa", 0.03);
     if (flags & 2) disc(g, p.x + Math.sin(time * 20 + id) * 0.1, p.y - 0.18, 0.08, "#ff9a2e");

@@ -114,7 +114,8 @@ def play_randomly(mode, seed, steps=3000):
     players = rnd.randint(2, C.MAX_PLAYERS) if mode == "pvp" else rnd.randint(1, 4)
     names = [f"p{i}" for i in range(players)]
     g = Game(names, seed=seed, mode=mode, difficulty=rnd.choice(list(C.DIFFICULTIES)),
-             map_options={"size": rnd.choice(list(mapgen.SIZES))})
+             map_options={"size": rnd.choice(list(mapgen.SIZES))},
+             curses=rnd.sample(list(C.CURSES), rnd.randint(0, len(C.CURSES))))
     for step in range(steps):
         label = f"{mode} seed {seed} step {step}"
         before = fingerprint(g)
@@ -184,10 +185,10 @@ class RandomPlayTests(unittest.TestCase):
 
 # What the browser may be sent: anything else would be a protocol change that app.js does not know.
 SERVER_MESSAGES = {"welcome", "rooms", "room", "left", "start", "state", "chat", "error"}
-FIELDS = ("name", "room", "text", "difficulty", "map", "mode", "kind", "x", "y", "id", "track", "to", "amount")
+FIELDS = ("name", "room", "text", "difficulty", "map", "mode", "kind", "x", "y", "id", "track", "to", "amount", "privacy", "password", "curses", "colour")
 ODD = [None, True, False, 0, 1, -1, 2, 7, 10 ** 30, -10 ** 30, 1.5, float("nan"), float("inf"), "", "a", "sentry",
        "first", "power", "range", [], {}, [1], {"a": 1}, 5, 400, 1e7]
-KINDS = ["hello", "create", "join", "leave", "chat", "start", "build", "upgrade", "repair", "sell", "mode", "strike",
+KINDS = ["hello", "create", "join", "leave", "chat", "start", "settings", "colour", "build", "upgrade", "repair", "sell", "mode", "strike",
          "call", "send", "upgrade_troop", "gift", "bogus", None, 5]
 
 
@@ -247,6 +248,14 @@ class LobbyFuzzTests(unittest.TestCase):
                 value = rnd.choice(["campaign", "endless", "pvp", "first", "last", "strong"])
             elif key in ("x", "y") and rnd.random() < 0.6:
                 value = rnd.randrange(27 if key == "x" else 18)
+            elif key == "colour" and rnd.random() < 0.7:
+                value = rnd.choice([0, 3, 11, 12, -1, 1.5, True, "1", None])
+            elif key == "curses" and rnd.random() < 0.7:
+                value = rnd.choice([[], list(C.CURSES), rnd.sample(list(C.CURSES), 2), ["unmending", "unmending"], ["x"], "unmending", [None]])
+            elif key == "privacy" and rnd.random() < 0.6:
+                value = rnd.choice(["public", "private", "solo", "friends"])
+            elif key == "password" and rnd.random() < 0.6:
+                value = rnd.choice(["pw", "x" * 33, "secret"])
             elif key == "map" and rnd.random() < 0.5:
                 value = rnd.choice([{"size": "small"}, {"size": "large"}, {"size": "huge"}, {"x": 1}, None, "s"])
             msg[key] = value

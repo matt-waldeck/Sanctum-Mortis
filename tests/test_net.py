@@ -240,6 +240,161 @@ class NetTests(unittest.IsolatedAsyncioTestCase):
         await bob.expect("start")
         self.assertEqual(self.lobby.rooms[room].game.mode, "campaign")
 
+    async def test_host_options_are_shared_and_only_the_host_changes_them(self):
+        ann, bob = await self.client("Ann"), await self.client("Bob")
+        ann.send(t="create")
+        room = await ann.expect("room")
+        self.assertEqual(room["settings"], {"difficulty": "veteran", "mode": "campaign", "map": {"size": "medium"},
+                                            "privacy": "public", "curses": []})
+        self.assertFalse(room["locked"])
+        bob.send(t="join", room=room["id"])
+        await bob.expect("room")
+        bob.send(t="settings", mode="endless")
+        self.assertIn("host", (await bob.expect("error"))["msg"])
+        for bad in ({"difficulty": "hard"}, {"mode": 1}, {"map": {"size": "huge"}}, {"privacy": "friends"},
+                    {"privacy": ["solo"]}):
+            ann.send(t="settings", **bad)
+            await ann.expect("error")
+        ann.send(t="settings", difficulty="martyr", mode="endless", map={"size": "small"})
+        seen = await bob.expect("room", lambda m: m["settings"]["mode"] == "endless")
+        self.assertEqual(seen["settings"], {"difficulty": "martyr", "mode": "endless", "map": {"size": "small"},
+                                            "privacy": "public", "curses": []})
+        for bad in ({"curses": "unmending"}, {"curses": ["nonsense"]}, {"curses": [["unmending"]]}, {"curses": 1}):
+            ann.send(t="settings", **bad)
+            await ann.expect("error")
+        ann.send(t="settings", curses=["unmending", "unmending"])
+        seen = await bob.expect("room", lambda m: m["settings"]["curses"])
+        self.assertEqual(seen["settings"]["curses"], ["unmending"])
+        ann.send(t="start")  # the room's options are used
+        await bob.expect("start")
+        state = await bob.expect("state")
+        self.assertEqual((state["mode"], state["difficulty"]), ("endless", "martyr"))
+        self.assertEqual(state["curses"], ["unmending"])
+        ann.send(t="settings", mode="campaign")
+        self.assertIn("under way", (await ann.expect("error"))["msg"])
+
+    async def test_private_rooms_need_the_password(self):
+        ann, bob, cal = await self.client("Ann"), await self.client("Bob"), await self.client("Cal")
+        ann.send(t="create")
+        room = (await ann.expect("room"))["id"]
+        ann.send(t="settings", privacy="private")  # no password yet: refused, still public
+        self.assertIn("password", (await ann.expect("error"))["msg"])
+        self.assertEqual(self.lobby.rooms[room].settings["privacy"], "public")
+        ann.send(t="settings", privacy="private", password="x" * 33)
+        await ann.expect("error")
+        ann.send(t="settings", privacy="private", password="hunter2")
+        info = await ann.expect("room", lambda m: m["locked"])
+        self.assertNotIn("hunter2", json.dumps(info))  # the password is never sent back out
+        listing = await bob.expect("rooms", lambda m: m["rooms"] and m["rooms"][0]["locked"])
+        self.assertNotIn("hunter2", json.dumps(listing))
+        for attempt in ({}, {"password": ""}, {"password": "HUNTER2"}, {"password": "hunter"}):
+            bob.send(t="join", room=room, **attempt)
+            await bob.expect("error")
+        bob.send(t="join", room=room, password=["hunter2"])
+        await bob.expect("error")
+        bob.send(t="join", room=room, password="hunter2")
+        await bob.expect("room", lambda m: m.get("you") == "Bob")
+        # The password stays when the host changes something else, and goes when the room stops being private.
+        ann.send(t="settings", difficulty="recruit", privacy="private")
+        await ann.expect("room", lambda m: m["settings"]["difficulty"] == "recruit")
+        cal.send(t="join", room=room, password="hunter2")
+        await cal.expect("room", lambda m: m.get("you") == "Cal")
+        ann.send(t="settings", privacy="public")
+        info = await ann.expect("room", lambda m: not m["locked"])
+        self.assertIsNone(self.lobby.rooms[room].password)
+        self.assertEqual(info["settings"]["privacy"], "public")
+
+    async def test_solo_rooms_are_hidden_and_closed_to_others(self):
+        ann, bob = await self.client("Ann"), await self.client("Bob")
+        ann.send(t="create")
+        room = (await ann.expect("room"))["id"]
+        await bob.expect("rooms", lambda m: len(m["rooms"]) == 1)
+        ann.send(t="settings", privacy="solo")
+        await bob.expect("rooms", lambda m: m["rooms"] == [])
+        bob.send(t="join", room=room)
+        await bob.expect("error")
+        bob.send(t="join", room=room, password="anything")
+        await bob.expect("error")
+        # Choosing solo leaves people already in the room alone; beginning the battle removes them.
+        carl = await self.client("Carl")
+        carl.send(t="join", room=room)
+        await carl.expect("error")  # closed to newcomers
+        self.assertEqual(len(self.lobby.rooms[room].members), 1)
+        ann.send(t="settings", privacy="public")
+        await ann.expect("room", lambda m: m["settings"]["privacy"] == "public")
+        bob.send(t="join", room=room)
+        await bob.expect("room", lambda m: m.get("you") == "Bob")
+        ann.send(t="settings", privacy="solo")
+        await ann.expect("room", lambda m: m["settings"]["privacy"] == "solo")
+        self.assertEqual(len(self.lobby.rooms[room].members), 2)  # Bob is still there
+        ann.send(t="settings", mode="pvp")
+        await ann.expect("room", lambda m: m["settings"]["mode"] == "pvp")
+        ann.send(t="start")
+        self.assertIn("solo", (await ann.expect("error"))["msg"])
+        self.assertEqual(len(self.lobby.rooms[room].members), 2)  # a refused start removes nobody
+        ann.send(t="settings", mode="campaign")
+        await ann.expect("room", lambda m: m["settings"]["mode"] == "campaign")
+        ann.send(t="start")
+        await ann.expect("start")
+        self.assertIn("solo", (await bob.expect("error"))["msg"])
+        await bob.expect("left")
+        self.assertEqual([m.name for m in self.lobby.rooms[room].members], ["Ann"])
+        self.assertEqual(list(self.lobby.rooms[room].game.players), ["Ann"])
+        # A player who was seated in the battle can come back to it after a dropped connection.
+        ann.close()
+        await asyncio.sleep(0.1)
+        ann2 = await self.client("Ann")
+        ann2.send(t="join", room=room)
+        await ann2.expect("room", lambda m: m.get("you") == "Ann")
+        # Going back to public lists it again.
+        ann2.send(t="settings", privacy="public")
+        await ann2.expect("error")  # a battle is under way, so options are fixed
+        self.assertEqual(self.lobby.rooms[room].settings["privacy"], "solo")
+
+    async def test_players_choose_their_own_colours(self):
+        ann, bob, cal = await self.client("Ann"), await self.client("Bob"), await self.client("Cal")
+        ann.send(t="create")
+        room = await ann.expect("room")
+        self.assertEqual(room["colours"], [0])
+        bob.send(t="join", room=room["id"])
+        info = await bob.expect("room")
+        self.assertEqual(info["colours"], [0, 1])  # the first free one
+        self.assertEqual(info["id"], room["id"])
+        bob.send(t="colour", colour=0)  # Ann has it
+        self.assertIn("colour", (await bob.expect("error"))["msg"])
+        for bad in (12, -1, True, "1", None, 1.0):
+            bob.send(t="colour", colour=bad)
+            await bob.expect("error")
+        bob.send(t="colour", colour=9)
+        seen = await ann.expect("room", lambda m: m["colours"] == [0, 9])
+        ann.send(t="colour", colour=1)  # Bob's old colour is free again
+        await bob.expect("room", lambda m: m["colours"] == [1, 9])
+        cal.send(t="join", room=room["id"])
+        self.assertEqual((await cal.expect("room", lambda m: m.get("you") == "Cal"))["colours"], [1, 9, 0])
+        # The battle uses them, and they cannot change in it.
+        ann.send(t="start")
+        state = await cal.expect("state")
+        self.assertEqual([p["colour"] for p in state["players"]], [1, 9, 0])
+        ann.send(t="colour", colour=5)
+        self.assertIn("before", (await ann.expect("error"))["msg"])
+        # Someone who drops out and comes back has their colour back, and a latecomer is given a free one.
+        bob.close()
+        await asyncio.sleep(0.1)
+        dan = await self.client("Dan")
+        dan.send(t="join", room=room["id"])
+        await dan.expect("room", lambda m: m.get("you") == "Dan")
+        seat = [p["colour"] for p in (await dan.expect("state"))["players"]]
+        self.assertEqual(seat, [1, 9, 0, 2])  # not Bob's 9, which he is still holding
+        bob2 = await self.client("Bob")
+        bob2.send(t="join", room=room["id"])
+        await bob2.expect("room", lambda m: m.get("you") == "Bob")
+        self.assertEqual(self.lobby.rooms[room["id"]].game.players["Bob"].colour, 9)
+
+    async def test_the_welcome_carries_the_palette(self):
+        c = await self.client()
+        c.send(t="hello", name="Ann")
+        self.assertEqual((await c.expect("welcome"))["content"]["palette"], C.PALETTE)
+
     async def test_bad_input_does_not_hurt_the_server(self):
         c = await self.client("Eve")
         c.send_raw(b"not json")

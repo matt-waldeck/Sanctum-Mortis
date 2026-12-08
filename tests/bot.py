@@ -53,7 +53,7 @@ def act(game, name, state, order=BUILD_ORDER):
         return
     mine = [t for t in game.towers.values() if t.owner == name]
     for t in mine:  # repairs come first: they are cheap
-        if t.broken and p.req >= C.TOWERS[t.kind]["repair"]:
+        if t.broken and p.req >= C.repair_cost(t.kind, t.invested):
             game.repair(name, t.id)
             return
     upgradable = [t for t in mine if any(C.upgrade_cost(C.TOWERS[t.kind], k, rank_of(t, k)) for k in ("speed", "power", "range"))]

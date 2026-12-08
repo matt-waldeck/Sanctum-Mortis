@@ -4,7 +4,7 @@ Read this first when picking the project up, whether you are a person or an AI
 assistant. [MANIFEST.md](MANIFEST.md) says what each file is. [README.md](../README.md)
 is for people running and playing the game.
 
-State described here: 7 December 2026, version 1.2.1 (see `CHANGELOG.md`).
+State described here: 7 December 2026, version 1.2.2 (see `CHANGELOG.md`).
 
 ---
 
@@ -55,8 +55,7 @@ The owner did not specify these. They are open to change.
   on that lane; each living citadel gets its own solo-sized wave (0.8x count, 0.7x health, gentler growth) split
   across both gates; killer takes the bounty; no friendly fire; troops do not hold a wave open; an eliminated
   player's towers are removed, and every enemy or troop still heading for that citadel stands down; no gifts; no joining a running PvP battle (rejoining by name works); splash
-  radius and chain length never grow; towers break down at wave start (`BREAKDOWN_CHANCE` 1%, `Game._wear`, own `rng` seeded from the map seed; broken towers do nothing; `repair` costs `REPAIR_FRACTION` 15% of price, always less than the loss from replacing); tower details and upgrades live in a popup (`#tower-pop`, `renderTowerPop`), not the sidebar; towers have a third upgrade track, range (key `R`, owner's `reach` rank, last entry of a
-  tower in `state`, then `broken` 0/1); Obelisk has power and range, Tithe only power. Protocol 5.
+  radius and chain length never grow; towers break down at wave start (`BREAKDOWN_CHANCE` 1%, `Game._wear`, own `rng` seeded from the map seed; broken towers do nothing; `repair` costs `content.repair_cost`: `REPAIR_FRACTION` 20% of the purchase price plus `REPAIR_UPGRADE_FRACTION` 25% of the upgrade spend, always less than the loss from replacing; a fully upgraded Tithe Shrine costs 74, a Storm Reliquary 322); tower details and upgrades live in a popup (`#tower-pop`, `renderTowerPop`), not the sidebar; towers have a third upgrade track, range (key `R`, owner's `reach` rank, then the repair price, 0 when the tower works); Obelisk has power and range, Tithe only power. Protocol 5 (now 6, see CHANGELOG).
 - Checked: 68 automated tests (map validity over 600 PvP maps, rules, upgrade tracks, a PvP network test); two-browser
   Playwright run (PvP start, tabs, building on own ground only, refusal elsewhere, upgrades by key, troops by click,
   no browser errors; script not kept); a co-op browser run (tabs hidden, no errors).
@@ -69,7 +68,7 @@ The owner did not specify these. They are open to change.
 
 **Works, and was checked**
 
-- 68 automated tests pass (25 before PvP) (Python 3.12 in the assistant's sandbox; the owner's target is 3.13).
+- 85 automated tests pass (25 before PvP) (Python 3.12 in the assistant's sandbox; the owner's target is 3.13).
 - A one-off two-browser Playwright run covered login, room create and join,
   building, upgrading, targeting, chat, calling a wave, orbital strike, defeat
   screen, restart with a new map, and a 390 px wide layout. No browser errors.
@@ -283,9 +282,9 @@ the worst case. Mean main-lane length is about 43, 66 and 117 tiles for small,
 medium and large.
 
 **Add a map option:** add an entry to `mapgen.OPTIONS` (default and allowed
-values), read it in `generate` / `_try_generate`, add a control next to
-`#map-size` in `index.html` and include it in the `map` object that `app.js` sends
-with `start`. Validation, the protocol and the log line pick it up automatically.
+values), read it in `generate` / `_try_generate`, add a row next to
+`#map-size` in the room options in `index.html` (a dropdown plus its `.opt-value` text for non-hosts), read it in
+`renderRoom` and include it in the `map` object that `pushSettings` in `app.js` sends with `settings`. Validation, the protocol and the log line pick it up automatically.
 
 ---
 
@@ -302,10 +301,12 @@ message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py`
 |---|---|---|
 | `hello` | `name` | Must be first. 2 to 16 characters: letters, digits, space, `-`, `_`, `'`. |
 | `create` | | Creates a room and joins it. |
-| `join` | `room` (int) | |
+| `join` | `room` (int), `password` (string, optional) | Refused with "Wrong password." for a private room; a solo room refuses everyone except a player already seated in its running battle. |
+| `colour` | `colour` (int, an index into the palette) | Any member, not while a battle is running. Refused if another member has it. |
+| `settings` | any of `difficulty`, `mode`, `map` (object), `curses` (list of ids from `content.CURSES`, duplicates allowed, stored in curse order), `privacy` (`public`, `private`, `solo`), `password` | Host only, not while a battle is running. Validated as a whole: a refused message changes nothing. `private` needs a password (1 to 32 characters) in this message or already set. Leaving `private` forgets the password. |
 | `leave` | | |
 | `chat` | `text` | Whitespace collapsed, cut at 200 characters. |
-| `start` | `difficulty`, `mode` (`campaign` or `endless`), `map` (object, e.g. `{"size": "large"}`), all optional | Host only. Also restarts after a finished battle. Missing fields take their defaults (veteran, campaign, medium); unknown values or keys are rejected with an `error`. |
+| `start` | `difficulty`, `mode` (`campaign`, `endless` or `pvp`), `map` (object, e.g. `{"size": "large"}`), `curses` (list), all optional | Host only. Also restarts after a finished battle. Missing fields take the room's `settings` (veteran, campaign, medium until the host changes them); fields present override them for this battle only. Unknown values or keys are rejected with an `error`. The browser sends none and relies on the room's settings. |
 | `build` | `kind`, `x`, `y` (ints) | |
 | `repair` | `id` (int) | pays to fix a broken tower |
 | `upgrade` | `id` (int), `track` (`speed` or `power`) | |
@@ -322,8 +323,8 @@ message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py`
 | `t` | Fields |
 |---|---|
 | `welcome` | `name`, `protocol`, `content` (towers, enemies, maxWaves, maxPlayers, sellRefund, relicBonus, strikeCooldown, strikeRadius) |
-| `rooms` | `rooms`: `[{id, title, players, status, wave}]`, sent to clients not in a room |
-| `room` | `id`, `title`, `host`, `status` (`waiting`, `playing`, `over`), `players`; `you` on the joiner's first copy |
+| `rooms` | `rooms`: `[{id, title, players, status, wave, locked}]`, sent to clients not in a room. Solo rooms are left out. `locked` means private. |
+| `room` | `id`, `title`, `host`, `status` (`waiting`, `playing`, `over`), `players`, `colours` (palette index for each of `players`, same order), `settings` (`difficulty`, `mode`, `map`, `privacy`, `curses`), `locked`; `you` on the joiner's first copy. The password is never sent. |
 | `left` | |
 | `start` | `map`: `{w, h, tiles[], paths[][[x,y]], citadel[x,y], seed, biome, name}` |
 | `state` | see below |
@@ -333,13 +334,13 @@ message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py`
 ### `state`
 
 `time`, `phase`, `mode`, `difficulty`, `wave`, `countdown`, `lives`, `incoming`,
-`players` (`{name, req, online, cd, kills}`), and three positional lists.
+`players` (`{name, req, online, cd, kills, colour}`), `curses` (ids of the active curses, only present when there are any), and three positional lists.
 **The client reads these by index, so change both sides together.**
 
 | List | Entry |
 |---|---|
 | `enemies` | `[id, kind, lane, distance, healthFraction, flags]`; flags: 1 slowed, 2 burning |
-| `towers` | `[id, kind, x, y, level, owner, mode, angle, invested]` |
+| `towers` | `[id, kind, x, y, speed, power, owner, mode, angle, invested, reach, repairCost]`; `repairCost` is 0 unless the tower is broken, so the client never computes prices itself |
 | `events` | `[type, ...]`, effects since the previous `state` |
 
 | Event | Arguments |
@@ -378,6 +379,13 @@ connected.
 ## 7. Rooms, seats and reconnecting
 
 - The host is the longest-present member.
+- Room options (`Room.settings`) live on the server so everyone sees them; only the host changes them (`settings`),
+  and `start` uses them. A new host inherits them, password included. Privacy: **public** is the old behaviour;
+  **private** is listed with a lock and `join` must carry the password (`hmac.compare_digest`, kept in memory in
+  `Room.password`); **solo** is not listed and `join` answers "That war room has closed." unless the joiner already has a
+  seat in the running battle (so a dropped host can reconnect). Choosing solo does not remove people already in the room (in case it was a mistake); starting a battle in a solo room sends
+  everyone but the host back to the list (they get an `error` toast, `left` and the room list), and PvP is refused there.
+  The browser keeps the password it used in memory (`roomPassword`) to rejoin after a dropped connection.
 - A battle's seats are keyed by name, matched without regard to case. Leaving
   marks the seat offline; its money and towers remain.
 - A battle has at most 6 seats over its lifetime, including offline ones.
@@ -401,6 +409,13 @@ connected.
   PRNG seeded by the map seed so every player sees the same scenery.
 - Drawing happens in tile units; the canvas transform handles size and pixel ratio.
 - The one chat element is moved between the room screen and the battle sidebar.
+- The room screen has three parts: the title and blurb on top; the options list on the left with Begin and Leave at its
+  foot (a non-host gets a lone Leave in the same place); the defenders list with the chat beneath it on the right.
+  Every option is a `<select class="host-only">` plus an `.opt-value` text beside it; `renderRoom` shows the select to the
+  host and the text to everyone else, from `room.settings`. `pushSettings` sends the host's choices. Picking Private
+  shows a password row and sends nothing until a password has been typed, so the server never holds a private room
+  without one (the select keeps showing Private meanwhile; `pending` in `renderRoom`). Joining a locked room opens
+  `#pw-dialog`; a wrong password is shown inside it.
 - The end screen text depends on `snap.mode`. In endless mode it shows waves cleared
   (`wave − 1`) and a best-so-far per field size and difficulty, kept in a JS object
   (`bestCleared`) for the page session only. Nothing is saved on the server or in
@@ -415,7 +430,10 @@ connected.
   new page with an old script. Static files are read once at startup, so restart the
   server after replacing any of them.
 - Colours: CSS variables at the top of `style.css`; player and biome colours at
-  the top of `app.js`. Player colour follows seat order.
+  the top of `app.js`. A player's colour is chosen in the room from `content.PALETTE` (12 colours, sent in the
+  welcome; the first six are the defaults, handed out in order). The server keeps it on the session (`Session.colour`)
+  and copies it to the seat at `start` (`Player.colour`), so the battle never recolours; the client draws everything
+  through `seatColour(i)` from `snap.players[i].colour`. Add a colour by appending to `PALETTE`.
 
 ---
 
@@ -425,7 +443,7 @@ No dependencies to run or to unit test.
 
 ```sh
 python -m server                               # http://localhost:8080
-python -m unittest discover -s tests -t .      # 68 tests, about 30 seconds
+python -m unittest discover -s tests -t .      # 85 tests, about 30 seconds
 python -m tests.balance                        # bot win rates, several minutes
 docker build -t sanctum-mortis . && docker run --rm -p 8080:8080 sanctum-mortis
 ```
@@ -437,6 +455,16 @@ Logging goes to stderr: start-up, battle start (with seed), battle end, and
 errors. To reproduce a map, call `mapgen.generate(seed)` with the logged seed.
 
 ### Recipes
+
+**Add a curse**
+1. `content.CURSES`: an id, a `name` and a `desc` (the text behind the "i"). The room screen builds its checkboxes
+   from this, in this order, so nothing in `index.html` or `app.js` needs to change for the list itself.
+2. `game.py`: test `id in self.curses` where the rule applies (`Game.curses` is a frozenset). Where the rule lives: `unmending` in `Game.repair`; `restless_dead` where wave
+   enemies are created from `spawns`; `thick_blood` in `_curse_health`, used by both wave starts; `rotting_iron` in `_wear`;
+   `tarnished_spoils` in `_damage` through `Game.payout`; `abomination_march` in `_wave_spec`; `ruinous_toll` through `Game.cost_mult`
+   (upgrades, troop upgrades, `repair_price`). Strengths are `CURSE_*` in `content.py`, and the descriptions are built from them.
+   A client rule that needs the numbers gets them from the snapshot (`costMult`), never a copy of its own. Show it to the player where it matters in `app.js` through `snap.curses` (the tower popup does for `unmending`).
+3. A test in `tests/test_game.py`. The lobby already validates the ids and the fuzzers already send hostile `curses`.
 
 **Add a tower**
 1. `content.TOWERS`: name, desc, three levels with `cost` and `range` (plus
@@ -556,6 +584,9 @@ and `state` is a full snapshot each time.
 
 **Security, to address before public exposure**
 
+- Room passwords are held and compared in plain memory and travel without TLS. A wrong guess is not rate limited beyond
+  the 20 messages a second per connection. A solo room's only protection from a stranger who guesses its small
+  sequential id and the host's exact name is the same no-authentication gap as seats (below).
 - No authentication. Any free name can be taken, including an offline player's
   seat and its towers and money.
 - No TLS, no `Origin` check, no per-address connection or rate limits. One host
@@ -564,7 +595,7 @@ and `state` is a full snapshot each time.
 
 **Gameplay and UI**
 
-- No sound, pause, kick, private rooms, spectators or saved results.
+- No sound, pause, kick, spectators or saved results.
 - Chat history is not replayed to people who join later.
 - A room keeps its creator's name in its title after they leave.
 - Touch has no placement preview: a tap builds immediately.
@@ -587,7 +618,7 @@ Suggestions, not agreed scope.
 3. Fix the two bugs above.
 4. Put the project under version control.
 5. Accounts (below).
-6. Sound, a touch-friendly placement flow, private rooms.
+6. Sound, a touch-friendly placement flow.
 7. More content: flying enemies, further towers, map modifiers.
 
 ### Accounts

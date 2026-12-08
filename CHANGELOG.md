@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.2.2
+
+- **Room screen.** The pre-battle screen now has three parts: the title on top, the game options on the left (a list of
+  dropdowns) and the defenders with the chat beneath them on the right. Begin and Leave sit at the foot of the
+  options; players see the same list as plain text with a single Leave button in the same place. The options now live on
+  the server, so everyone sees what the host picks as they pick it, and Begin uses them.
+- **Privacy.** A new option: Public (as before), Private (the host sets a password; the lobby list shows a lock and
+  asks for it before joining) or Solo (not listed, nobody else can join). A player who was already seated in a
+  running battle can still reconnect to a solo room. Choosing Solo leaves the people already in the room alone, but
+  beginning a battle in a solo room sends everyone except the host back to the list (PvP is refused there).
+- **Protocol 6.** New `settings` command; `join` takes an optional `password`; `room` carries `settings` and `locked`;
+  `rooms` entries carry `locked` and leave out solo rooms. The PvP option now reads "PvP (2 to 6 players)".
+- **Repairs cost more.** A repair is now 20% of the tower's price (was 15%) plus 25% of everything spent on upgrades,
+  so it grows with the tower: a fully upgraded Tithe Shrine costs 74 to repair (was 14) and a Storm Reliquary 322 (was 30). A repair is still always
+  cheaper than selling and rebuilding. The price travels in `state` (the last entry of each tower, 0 unless it is broken).
+- **Curses.** A collapsible "Curses" list in the room options: one checkbox per curse, each with an "i" that explains it,
+  host-editable and read-only for everyone else. The first is **Unmending**: broken towers cannot be repaired, only
+  dismantled and rebuilt. Active curses show in the battle's world info and in a broken tower's popup. New `curses` field
+  on `settings`, `start`, `room` and `state`.
+- **Six more curses**, strengths named in `content.py` (`CURSE_*`): **Restless Dead** (wave enemies walk 30% faster),
+  **Thick Blood** (2x enemy health, bosses too), **Rotting Iron** (5% chance per tower per wave to break down, instead of 1%),
+  **Tarnished Spoils** (kills pay 75%; wave-clear bonuses are unchanged), **Abomination's March** (every wave gets a boss,
+  waves that already have one are unchanged) and **Ruinous Toll** (upgrades and repairs cost 2x, troop upgrades too).
+  Prices under the Toll travel as `costMult` in `state`. A tower now also keeps its list-price value (`listed`), so a repair
+  is exactly 2x the normal price under the Toll, while dismantling still refunds a share of what was actually paid.
+- **Player colours.** Each player picks their colour in the room from a fixed palette of 12 (a row of swatches on your own
+  line; colours another player holds are greyed out). New players get the first free one, as before, and the choice
+  holds for the whole battle, including for someone who drops out and comes back. New `colour` command; `room` carries
+  `colours`, each player in `state` carries `colour`, and the welcome carries the `palette`.
+- Tests: 85 (was 68), including privacy and options over a real socket and the fuzzers sending hostile `settings`.
+
 ## 1.2.1
 
 - **Breakdowns.** When a wave begins, each tower has a 1 in 100 chance to break down (obelisks and
