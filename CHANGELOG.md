@@ -4,6 +4,9 @@
 
 - **Browser audio.** Added a standalone Web Audio manager with local master/music/effects controls, persistent per-browser settings, phase-aware looping music, and victory/defeat cues. Added original gothic-industrial music and gameplay/UI effects, driven by existing server gameplay events. Audio assets are served from the existing static web server and are included in the Docker image; no new runtime dependencies or external audio services are required.
 
+- **Settings window.** The audio panel is now a proper Settings window in the middle of the screen. In battle the bottom of the sidebar has
+  two buttons, **Leave Game** and **Settings**; on the login, lobby and room screens a floating Settings button opens the same window.
+  It holds only audio for now and has room for more. (Also fixed the audio sliders' malformed `<output>` tags.)
 - **Room screen.** The pre-battle screen now has three parts: the title on top, the game options on the left (a list of
   dropdowns) and the defenders with the chat beneath them on the right. Begin and Leave sit at the foot of the
   options; players see the same list as plain text with a single Leave button in the same place. The options now live on

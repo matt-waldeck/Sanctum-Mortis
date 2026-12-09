@@ -409,6 +409,10 @@ connected.
 ## 8. Client notes (`static/app.js` and `static/audio.js`)
 
 - `app.js` remains one IIFE with no framework. `audio.js` is a separate IIFE exposed as `window.SanctumAudio`; the gameplay client sends semantic events to it and does not own playback details. Screens are `<section class="screen">` toggled by `show()`.
+- Settings: `#settings-dialog` is a centred modal window opened by the battle sidebar's Settings button (next to Leave Game) or, on every
+  other screen, by the floating `.settings-float` button (hidden in battle through `body[data-screen]`, which `show()` sets). It holds the audio
+  controls now (`#audio-settings` section, bound by `audio.js` through the same ids as before); another group of settings is another
+  `<section class="settings-section">` inside it.
 - `handle()` is the single entry point for server messages.
 - State arrives 10 times a second. HUD panels rebuild only when their signature
   changes (`changed()`); rebuilding every message would swallow clicks.

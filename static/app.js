@@ -71,6 +71,7 @@ function handle(m) {
 // ---------------------------------------------------------------- screens
 function show(id) {
   for (const s of document.querySelectorAll(".screen")) s.hidden = s.id !== id;
+  document.body.dataset.screen = id; // the floating Settings button is for every screen but the battle's, which has its own
   if (id !== "game" && window.SanctumAudio) window.SanctumAudio.setMusic("sanctum");
   if (id === "room") $("room-chat").append($("chat"));
   if (id === "game") { $("game-chat").append($("chat")); resize(); }
@@ -577,6 +578,11 @@ $("start").onclick = () => {
 };
 $("again").onclick = () => send({ t: "start" });
 for (const b of document.querySelectorAll(".leave")) b.onclick = () => send({ t: "leave" });
+// Settings: one window, opened from the battle's sidebar or the floating button on the other screens. It holds audio for
+// now; add a <section class="settings-section"> to #settings-dialog for anything else.
+for (const b of document.querySelectorAll(".settings-open")) b.onclick = () => $("settings-dialog").showModal();
+$("settings-close").onclick = () => $("settings-dialog").close();
+$("settings-dialog").onclick = e => { if (e.target === $("settings-dialog")) $("settings-dialog").close(); }; // the backdrop
 $("call").onclick = () => send({ t: "call" });
 $("strike").onclick = toggleStrike;
 $("reload").onclick = () => location.reload();
