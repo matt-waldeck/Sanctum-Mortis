@@ -2,7 +2,7 @@
 
 # Bump when the messages between client and server change in a way an old app.js
 # cannot cope with. The server sends it in `welcome`; the client warns on a mismatch.
-PROTOCOL = 5
+PROTOCOL = 6
 MAX_WAVES = 20
 MODES = ("campaign", "endless", "pvp")  # campaign wins at MAX_WAVES; endless only ends in defeat; pvp is last citadel standing
 MAX_PLAYERS = 6
@@ -13,10 +13,42 @@ BUILD_TIME = 15.0  # seconds between waves; see build_time() for the difficulty'
 BUILD_TIME_BY_DIFFICULTY = {"recruit": 15.0, "veteran": 15.0, "martyr": 8.0}
 SELL_REFUND = 0.7
 # Wear: when a wave begins, each tower has this chance to break down. A broken tower does nothing until
-# its owner pays to repair it, a fraction of its purchase price. That is always cheaper than replacing it,
-# which loses the sell-back shortfall and any upgrades.
+# its owner pays to repair it: a fraction of its purchase price plus a larger fraction of everything spent
+# on upgrades, so a fully upgraded tower is a real expense. Even so, repairing always costs less than
+# replacing: selling loses SELL_REFUND's shortfall (30% of everything invested) and a new tower starts
+# without its upgrades.
 BREAKDOWN_CHANCE = 0.01
-REPAIR_FRACTION = 0.15
+REPAIR_FRACTION = 0.2           # of the purchase price
+REPAIR_UPGRADE_FRACTION = 0.25  # of the requisition spent on upgrades
+# Player colours. A player picks one in the room; no two players in a room share one. The first six are the
+# defaults, handed out in order. The list is sent to clients, which draw everything from it.
+PALETTE = ["#d8a93c", "#4fa3c7", "#b4524a", "#7fae57", "#9a77c4", "#d9d3c1",
+           "#e0762f", "#2fb59b", "#d66aa5", "#5f6fd6", "#c7d94a", "#f0b8a0"]
+
+# Curses: optional extra challenges the host switches on in the room. The order here is the order shown.
+# Their strengths are named here so the rules in game.py and the texts below always agree.
+CURSE_SPEED = 1.3              # restless_dead: wave enemies' walking speed
+CURSE_HEALTH = 2.0             # thick_blood: wave enemies' health
+CURSE_BREAKDOWN_CHANCE = 0.05  # rotting_iron: per tower per wave, instead of BREAKDOWN_CHANCE
+CURSE_PAYOUT = 0.75            # tarnished_spoils: share of each kill's bounty that is paid
+CURSE_COST = 2.0               # ruinous_toll: factor on every upgrade and repair price
+CURSES = {
+    "unmending": {"name": "Unmending",
+                  "desc": "Broken towers cannot be repaired. Dismantle them and build again."},
+    "restless_dead": {"name": "Restless Dead",
+                      "desc": f"Enemies walk {round((CURSE_SPEED - 1) * 100)}% faster."},
+    "thick_blood": {"name": "Thick Blood",
+                    "desc": f"Enemies have {CURSE_HEALTH:g}x health."},
+    "rotting_iron": {"name": "Rotting Iron",
+                     "desc": f"Towers have a {CURSE_BREAKDOWN_CHANCE:.0%} chance of breaking down each wave, "
+                             f"instead of {BREAKDOWN_CHANCE:.0%}."},
+    "tarnished_spoils": {"name": "Tarnished Spoils",
+                         "desc": f"Kills pay out only {CURSE_PAYOUT:.0%} of the usual requisition."},
+    "abomination_march": {"name": "Abomination's March",
+                          "desc": "Every wave includes a boss. Waves that already have one are unchanged."},
+    "ruinous_toll": {"name": "Ruinous Toll",
+                     "desc": f"All upgrades and repairs cost {CURSE_COST:g}x as much."},
+}
 DIFFICULTIES = {"recruit": 0.7, "veteran": 1.0, "martyr": 1.25}  # enemy health factor
 RELIC_RANGE_BONUS = 1.25
 
@@ -59,8 +91,7 @@ def _tower(name, desc, cost, base, speed=("rate", "Fire rate"), power=("damage",
         tracks["power"] = _track(power[0], power[1], base[power[0]], cost, power_steps)
     if "range" in base:
         tracks["range"] = _track("range", "Range", base["range"], cost, RANGE_STEPS)
-    return {"name": name, "desc": desc, "cost": cost, "repair": max(1, round(cost * REPAIR_FRACTION)),
-            "base": base, "tracks": tracks}
+    return {"name": name, "desc": desc, "cost": cost, "base": base, "tracks": tracks}
 
 
 # Ranges and radii are in tiles. A tower with no "rate" never fires (obelisk, tithe); one with no
@@ -98,6 +129,12 @@ def tower_stats(kind, speed=0, power=0, reach=0):
         if track and rank:
             stats[track["stat"]] = track["steps"][rank - 1]["value"]
     return stats
+
+
+def repair_cost(kind, invested):
+    """Price of repairing a tower of this kind that has `invested` requisition in it (purchase price plus upgrades)."""
+    cost = TOWERS[kind]["cost"]
+    return max(1, round(cost * REPAIR_FRACTION + max(0, invested - cost) * REPAIR_UPGRADE_FRACTION))
 
 
 def upgrade_cost(kind_data, track, rank):

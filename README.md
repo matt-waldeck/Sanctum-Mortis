@@ -16,6 +16,12 @@ Open `http://<server-address>:8080`. Without Docker (Python 3.10+): `python -m s
 
 Settings: `PORT` (default 8080), `HOST` (default 0.0.0.0).
 
+## Audio
+
+The browser client includes an original gothic-industrial audio set and a small Web Audio manager. Music and effects run locally in each player's browser; they do not add server-side audio processing, third-party services, or runtime Python dependencies. Browsers unlock playback after the player's first interaction. Use the **Audio** control in the lower-right corner to adjust master, music and effects levels or mute playback; settings are saved in that browser.
+
+The soundtrack changes between the war-room/preparation state and active waves, then plays a distinct victory or defeat cue. Gameplay events drive weapon, explosion, enemy, repair and citadel effects. See [`AUDIO.md`](agent\AUDIO.md) for the asset map and guidance for future theme swaps.
+
 ## How to play
 
 1. Enter a name.
@@ -48,7 +54,8 @@ Settings: `PORT` (default 8080), `HOST` (default 0.0.0.0).
 
 Every tower has a speed upgrade (fire rate), a power upgrade (damage) and a range upgrade, three ranks each.
 Towers occasionally break down at the start of a wave (1 in 100 each); click a tower to see its stats,
-upgrade it, or repair it for 15% of its price.
+upgrade it, or repair it: 20% of its price plus 25% of whatever you spent upgrading it, so a well-upgraded tower costs real money to fix.
+The host can switch on **curses** in the room for extra challenges; the first, Unmending, forbids repairs altogether.
 Click `?` at the top right of the battle screen for all the keyboard shortcuts.
 
 PvP troops (cost, then what they trade): `~` opens the Troops tab, `1`-`5` picks one, and each click on a

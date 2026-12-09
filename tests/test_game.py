@@ -485,7 +485,7 @@ class BreakdownTests(unittest.TestCase):
         self.g.rng.random = lambda: 0.0  # the unluckiest roll
         self.g.call_wave("a")
         self.assertTrue(self.t.broken)
-        self.assertEqual(self.g.snapshot()["towers"][0][11], 1)
+        self.assertEqual(self.g.snapshot()["towers"][0][11], C.repair_cost("sentry", C.TOWERS["sentry"]["cost"]))  # broken: the repair price
         self.assertEqual([e[0] for e in self.g.drain_events() if e[0] == "broke"], ["broke"])
 
     def test_the_chance_is_one_in_a_hundred(self):
@@ -515,17 +515,56 @@ class BreakdownTests(unittest.TestCase):
 
     def test_repair_costs_a_fraction_and_beats_replacing(self):
         d = C.TOWERS["sentry"]
-        self.assertEqual(d["repair"], round(d["cost"] * C.REPAIR_FRACTION))
+        self.assertEqual(C.repair_cost("sentry", d["cost"]), round(d["cost"] * C.REPAIR_FRACTION))
         for kind, spec in C.TOWERS.items():
-            replace_loss = spec["cost"] - int(spec["cost"] * C.SELL_REFUND)  # even a brand new tower loses this
-            self.assertLess(spec["repair"], replace_loss, kind)
+            full = spec["cost"] + sum(step["cost"] for track in spec["tracks"].values() for step in track["steps"])
+            for invested in (spec["cost"], (spec["cost"] + full) // 2, full):
+                replace_loss = invested - int(invested * C.SELL_REFUND)  # selling first always loses this much
+                self.assertLess(C.repair_cost(kind, invested), replace_loss, (kind, invested))
+            self.assertGreater(C.repair_cost(kind, full), 3 * C.repair_cost(kind, spec["cost"]), kind)  # upgrades make it dearer
+        self.assertGreaterEqual(C.repair_cost("tithe", 315), 60)  # a fully upgraded shrine is not a rounding error
         self.t.broken = True
         before = self.g.players["a"].req
         self.g.repair("a", self.t.id)
         self.assertFalse(self.t.broken)
-        self.assertEqual(self.g.players["a"].req, before - d["repair"])
+        self.assertEqual(self.g.players["a"].req, before - C.repair_cost("sentry", d["cost"]))
         with self.assertRaises(Rejected):
             self.g.repair("a", self.t.id)  # not broken any more
+
+    def test_repair_cost_grows_with_upgrades_and_is_in_the_snapshot(self):
+        self.g.players["a"].req = 5000
+        self.g.upgrade("a", self.t.id, "power")
+        self.g.upgrade("a", self.t.id, "speed")
+        self.assertEqual(self.t.invested, C.TOWERS["sentry"]["cost"] + C.upgrade_cost(C.TOWERS["sentry"], "power", 0)
+                         + C.upgrade_cost(C.TOWERS["sentry"], "speed", 0))
+        entry = lambda: next(e for e in self.g.snapshot()["towers"] if e[0] == self.t.id)
+        self.assertEqual(entry()[11], 0)  # working: nothing to repair
+        self.t.broken = True
+        price = C.repair_cost("sentry", self.t.invested)
+        self.assertGreater(price, C.repair_cost("sentry", C.TOWERS["sentry"]["cost"]))
+        self.assertEqual(entry()[11], price)
+        before = self.g.players["a"].req
+        self.g.repair("a", self.t.id)
+        self.assertEqual(self.g.players["a"].req, before - price)
+
+    def test_the_unmending_curse_forbids_repairs(self):
+        g = Game(["a"], seed=3, curses=["unmending"])
+        g.players["a"].req = 5000
+        t = g.build("a", "sentry", *best_tile(g, "sentry"))
+        t.broken = True
+        with self.assertRaises(Rejected):
+            g.repair("a", t.id)
+        self.assertTrue(t.broken)
+        self.assertEqual(g.players["a"].req, 5000 - C.TOWERS["sentry"]["cost"])
+        with self.assertRaises(Rejected):
+            g.upgrade("a", t.id, "power")  # still wants repairing first
+        g.sell("a", t.id)  # the way out: dismantle it and build again
+        self.assertNotIn(t.id, g.towers)
+        self.assertEqual(g.snapshot()["curses"], ["unmending"])
+        self.assertNotIn("curses", Game(["a"], seed=3).snapshot())
+        for bad in (["nonsense"], [3]):
+            with self.assertRaises(ValueError):
+                Game(["a"], curses=bad)
 
     def test_repair_keeps_upgrades_and_follows_ownership_rules(self):
         self.g.upgrade("a", self.t.id, "power")
@@ -544,6 +583,135 @@ class BreakdownTests(unittest.TestCase):
         pv.players["p0"].online = False
         with self.assertRaises(Rejected):
             pv.repair("p1", pt.id)  # never a rival's
+
+
+class CurseTests(unittest.TestCase):
+    def game(self, *curses, **kw):
+        g = Game(["a"], seed=3, curses=list(curses), **kw)
+        g.players["a"].req = 5000
+        return g
+
+    def first_wave(self, g, wave=1):
+        g.wave = wave - 1
+        g._start_wave()
+        return list(g.spawns)
+
+    def test_every_curse_has_a_name_and_a_description(self):
+        for key, curse in C.CURSES.items():
+            self.assertTrue(curse["name"] and curse["desc"], key)
+            self.assertTrue(Game(["a"], curses=[key]).curses == {key})
+
+    def test_restless_dead_walk_faster(self):
+        speeds = {}
+        for curses in ([], ["restless_dead"]):
+            g = self.game(*curses)
+            g.call_wave("a")
+            run(g, 3)
+            speeds[bool(curses)] = {e.speed for e in g.enemies}
+        self.assertEqual(speeds[False], {C.ENEMIES["cultist"]["speed"]})
+        self.assertEqual(speeds[True], {C.ENEMIES["cultist"]["speed"] * C.CURSE_SPEED})
+
+    def test_thick_blood_doubles_health_including_bosses(self):
+        for wave in (1, 10):
+            plain = self.first_wave(self.game(), wave)
+            thick = self.first_wave(self.game("thick_blood"), wave)
+            self.assertEqual([e[1] for e in plain], [e[1] for e in thick])
+            for before, after in zip(plain, thick):
+                self.assertAlmostEqual(after[3], before[3] * C.CURSE_HEALTH, msg=(wave, before[1]))
+        pv = pvp(2, curses=["thick_blood"])
+        base = pvp(2)
+        for g in (pv, base):
+            g.wave = 0
+            g._start_wave()
+        self.assertAlmostEqual(pv.spawns[0][3], base.spawns[0][3] * C.CURSE_HEALTH)
+
+    def test_rotting_iron_breaks_towers_five_times_as_often(self):
+        for curses, broken in (([], False), (["rotting_iron"], True)):
+            g = self.game(*curses)
+            t = g.build("a", "sentry", *best_tile(g, "sentry"))
+            g.rng.random = lambda: 0.03  # above 1%, below 5%
+            g._wear()
+            self.assertEqual(t.broken, broken, curses)
+
+    def test_tarnished_spoils_pay_three_quarters(self):
+        paid = {}
+        for curses in ([], ["tarnished_spoils"]):
+            g = self.game(*curses)
+            before = g.players["a"].req
+            e = Enemy(g._new_id(), "cultist", 0, C.ENEMIES["cultist"], 1.0, 20.0)
+            g.enemies.append(e)
+            g._damage(e, 99, "a")
+            paid[bool(curses)] = g.players["a"].req - before
+        self.assertEqual(paid[False], 20.0)
+        self.assertEqual(paid[True], 20.0 * C.CURSE_PAYOUT)
+
+    def test_abomination_march_adds_a_boss_to_waves_without_one(self):
+        for wave in range(1, C.MAX_WAVES + 1):
+            bosses = sum(count for kind, count, _ in C.wave_spec(wave) if kind == "boss")
+            march = [e[1] for e in self.first_wave(self.game("abomination_march"), wave)]
+            self.assertEqual(march.count("boss"), bosses or 1, wave)  # one added, or the wave's own bosses kept
+        self.assertNotIn("boss", [e[1] for e in self.first_wave(self.game(), 1)])
+        pv = pvp(2, curses=["abomination_march"])
+        pv.wave = 0
+        pv._start_wave()
+        self.assertIn("boss", [e[1] for e in pv.spawns])
+
+    def test_ruinous_toll_doubles_upgrades_and_repairs(self):
+        plain, toll = self.game(), self.game("ruinous_toll")
+        towers = {}
+        for name, g in (("plain", plain), ("toll", toll)):
+            t = towers[name] = g.build("a", "sentry", *best_tile(g, "sentry"))
+            before = g.players["a"].req
+            g.upgrade("a", t.id, "power")
+            g.upgrade("a", t.id, "speed")
+            towers[name + "spent"] = before - g.players["a"].req
+        self.assertEqual(towers["tollspent"], towers["plainspent"] * 2)
+        self.assertEqual(towers["toll"].invested - 80, towers["tollspent"])  # a refund follows what was paid
+        self.assertEqual(towers["toll"].listed, towers["plain"].listed)  # but repairs follow list prices
+        for name, g in (("plain", plain), ("toll", toll)):
+            towers[name].broken = True
+            before = g.players["a"].req
+            self.assertEqual(g.snapshot()["towers"][0][11], g.repair_price(towers[name]))
+            g.repair("a", towers[name].id)
+            towers[name + "fix"] = before - g.players["a"].req
+        self.assertEqual(towers["tollfix"], towers["plainfix"] * 2)
+        self.assertEqual(toll.snapshot()["costMult"], C.CURSE_COST)
+        self.assertNotIn("costMult", plain.snapshot())
+        # Troop upgrades too, in PvP.
+        p1, p2 = pvp(2), pvp(2, curses=["ruinous_toll"])
+        for g in (p1, p2):
+            g.players["p0"].req = 5000
+            g.upgrade_troop("p0", "conscript", "speed")
+        self.assertEqual(5000 - p2.players["p0"].req, 2 * (5000 - p1.players["p0"].req))
+        with self.assertRaises(Rejected):
+            toll.players["a"].req = 1
+            toll.upgrade("a", towers["toll"].id, "range")
+
+
+class ColourTests(unittest.TestCase):
+    def test_default_colours_follow_the_seat(self):
+        g = Game(["a", "b", "c"], seed=3)
+        self.assertEqual([p.colour for p in g.players.values()], [0, 1, 2])
+        self.assertEqual([q["colour"] for q in g.snapshot()["players"]], [0, 1, 2])
+
+    def test_chosen_colours_are_used_and_must_be_valid_and_distinct(self):
+        g = Game(["a", "b"], seed=3, colours={"a": 7, "b": 0})
+        self.assertEqual([q["colour"] for q in g.snapshot()["players"]], [7, 0])
+        for bad in ({"a": 12, "b": 0}, {"a": -1}, {"a": 3, "b": 3}):
+            with self.assertRaises(ValueError):
+                Game(["a", "b"], seed=3, colours=bad)
+
+    def test_a_latecomer_gets_a_colour_nobody_holds(self):
+        g = Game(["a", "b"], seed=3, colours={"a": 0, "b": 2})
+        g.add_player("c")
+        self.assertEqual(g.players["c"].colour, 1)
+        g.add_player("d", 0)  # asked for a taken one
+        self.assertEqual(g.players["d"].colour, 3)
+        g.players["a"].online = False
+        g.add_player("a", 5)  # a returning player keeps their own
+        self.assertEqual(g.players["a"].colour, 0)
+        self.assertGreaterEqual(len(C.PALETTE), C.MAX_PLAYERS)
+        self.assertEqual(len(set(C.PALETTE)), len(C.PALETTE))
 
 
 class UpgradeTrackTests(unittest.TestCase):

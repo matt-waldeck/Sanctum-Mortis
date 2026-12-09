@@ -31,34 +31,58 @@
 </section>
 
 <section id="room" class="screen centred" hidden>
-  <div class="panel wide">
+  <div class="panel room-panel">
     <h2 id="room-title"></h2>
     <p class="muted">Up to 6 defenders. A new battlefield is generated when the host begins.</p>
-    <ul id="room-players" class="list"></ul>
-    <div class="row">
-      <label for="difficulty" class="host-only">Difficulty</label>
-      <select id="difficulty" class="host-only">
-        <option value="recruit">Recruit</option>
-        <option value="veteran" selected>Veteran</option>
-        <option value="martyr">Martyr</option>
-      </select>
-      <label for="map-size" class="host-only">Battlefield</label>
-      <select id="map-size" class="host-only">
-        <option value="small">Small</option>
-        <option value="medium" selected>Medium</option>
-        <option value="large">Large</option>
-      </select>
-      <label for="mode" class="host-only">Mode</label>
-      <select id="mode" class="host-only">
-        <option value="campaign" selected>Campaign (20 waves)</option>
-        <option value="endless">Endless</option>
-        <option value="pvp">PvP (last citadel standing, 2 to 6)</option>
-      </select>
-      <button id="start" class="primary host-only">Begin the battle</button>
-      <span id="room-wait" class="muted">Waiting for the host to begin.</span>
-      <button class="leave">Leave</button>
+    <div class="room-grid">
+      <div id="room-options" class="room-col">
+        <h3>Options</h3>
+        <ul class="list options">
+          <li><label for="difficulty">Difficulty</label>
+            <select id="difficulty" class="host-only">
+              <option value="recruit">Recruit</option>
+              <option value="veteran" selected>Veteran</option>
+              <option value="martyr">Martyr</option>
+            </select><span class="opt-value" data-for="difficulty"></span></li>
+          <li><label for="map-size">Battlefield</label>
+            <select id="map-size" class="host-only">
+              <option value="small">Small</option>
+              <option value="medium" selected>Medium</option>
+              <option value="large">Large</option>
+            </select><span class="opt-value" data-for="map-size"></span></li>
+          <li><label for="mode">Mode</label>
+            <select id="mode" class="host-only">
+              <option value="campaign" selected>Campaign (20 waves)</option>
+              <option value="endless">Endless</option>
+              <option value="pvp">PvP (2 to 6 players)</option>
+            </select><span class="opt-value" data-for="mode"></span></li>
+          <li><label for="privacy">Privacy</label>
+            <select id="privacy" class="host-only">
+              <option value="public" selected>Public</option>
+              <option value="private">Private</option>
+              <option value="solo">Solo</option>
+            </select><span class="opt-value" data-for="privacy"></span></li>
+          <li id="curses-row"><span class="lbl">Curses
+              <button type="button" class="info-btn" data-pop="curses-sum" title="Which curses are active" aria-haspopup="true" aria-expanded="false">i</button>
+              <div id="curses-sum" class="pop" hidden></div></span>
+            <span class="ctl"><span id="curse-count"></span>
+              <button type="button" id="curses-edit" class="host-only">Choose&hellip;</button></span></li>
+          <li id="password-row" class="host-only" hidden><label for="room-password">Password</label>
+            <input id="room-password" type="password" maxlength="32" autocomplete="off" placeholder="Required"></li>
+        </ul>
+        <p id="privacy-note" class="muted small"></p>
+        <p id="room-wait" class="muted">Waiting for the host to begin.</p>
+        <div id="room-actions">
+          <button id="start" class="primary host-only">Begin the battle</button>
+          <button class="leave">Leave</button>
+        </div>
+      </div>
+      <div class="room-col">
+        <h3>Defenders</h3>
+        <ul id="room-players" class="list"></ul>
+        <div id="room-chat"></div>
+      </div>
     </div>
-    <div id="room-chat"></div>
   </div>
 </section>
 
@@ -75,6 +99,7 @@
         <dt>Size</dt><dd id="world-size"></dd>
         <dt>Difficulty</dt><dd id="world-diff"></dd>
         <dt>Host</dt><dd id="world-host"></dd>
+        <div id="world-curses-row" hidden><dt>Curses</dt><dd id="world-curses"></dd></div>
         <dt>Seed</dt><dd id="world-seed"></dd>
       </dl>
       <div id="keys-info" hidden>
@@ -132,7 +157,10 @@
           <form id="chat-form"><input id="chat-input" maxlength="200" placeholder="Vox message (Enter)" autocomplete="off"></form>
         </div>
       </div>
-      <button class="leave">Leave battle</button>
+      <div id="game-actions">
+        <button class="leave">Leave Game</button>
+        <button type="button" class="settings-open">Settings</button>
+      </div>
     </aside>
   </main>
 </section>
@@ -151,6 +179,41 @@
   </form>
 </dialog>
 
+<dialog id="curses-dialog">
+  <h3>Curses</h3>
+  <p class="muted small">Extra challenges for this battle.</p>
+  <ul id="curse-list" class="list"></ul>
+  <div class="row"><button type="button" id="curses-done" class="primary">Done</button></div>
+</dialog>
+
+<dialog id="pw-dialog">
+  <form id="pw-form">
+    <h3 id="pw-title"></h3>
+    <label for="pw-input">Password</label>
+    <input id="pw-input" type="password" maxlength="32" autocomplete="off" required>
+    <p id="pw-error" class="error small" role="alert"></p>
+    <div class="row"><button type="button" id="pw-cancel">Cancel</button><button type="submit">Join</button></div>
+  </form>
+</dialog>
+
+<button type="button" class="settings-open settings-float">Settings</button>
+
+<dialog id="settings-dialog" aria-labelledby="settings-title">
+  <div class="dialog-head"><h3 id="settings-title">Settings</h3>
+    <button type="button" id="settings-close" class="close" aria-label="Close settings">&times;</button></div>
+  <section id="audio-settings" class="settings-section">
+    <div class="audio-heading"><h4>Audio</h4><button id="audio-mute" type="button">Mute</button></div>
+    <label for="audio-master"><span>Master</span><output id="audio-master-value">82%</output></label>
+    <input id="audio-master" type="range" min="0" max="1" step="0.01" value="0.82">
+    <label for="audio-music"><span>Music</span><output id="audio-music-value">54%</output></label>
+    <input id="audio-music" type="range" min="0" max="1" step="0.01" value="0.54">
+    <label for="audio-sfx"><span>Effects</span><output id="audio-sfx-value">72%</output></label>
+    <input id="audio-sfx" type="range" min="0" max="1" step="0.01" value="0.72">
+    <p class="muted small">Audio begins after your first interaction.</p>
+  </section>
+</dialog>
+
+<script src="audio.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

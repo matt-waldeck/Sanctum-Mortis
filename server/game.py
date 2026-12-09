@@ -11,9 +11,10 @@ class Rejected(Exception):
 
 
 class Player:
-    def __init__(self, name, index=0):
+    def __init__(self, name, index=0, colour=None):
         self.name = name
-        self.index = index  # seat number; PvP citadels, colours and routes follow it
+        self.index = index  # seat number; PvP citadels and routes follow it
+        self.colour = index % len(C.PALETTE) if colour is None else colour  # index into C.PALETTE
         self.req = float(C.START_REQUISITION)
         self.online = True
         self.strike_cd = 0.0
@@ -34,7 +35,8 @@ class Tower:
         self.speed = 0  # upgrade ranks, 0 to C.MAX_RANK on each track
         self.power = 0
         self.reach = 0  # the "range" track
-        self.invested = C.TOWERS[kind]["cost"]
+        self.invested = C.TOWERS[kind]["cost"]  # what was actually paid; the refund when dismantled follows it
+        self.listed = C.TOWERS[kind]["cost"]    # the same at list prices, which repairs follow (curses can change prices)
         self.broken = False  # worn out: does nothing until repaired
         self.cooldown = 0.0
         self.mode = "first"
@@ -77,9 +79,14 @@ class Enemy:
 
 
 class Game:
-    def __init__(self, names, seed=None, difficulty="veteran", map_options=None, mode="campaign"):
+    def __init__(self, names, seed=None, difficulty="veteran", map_options=None, mode="campaign", curses=(), colours=None):
         if mode not in C.MODES:
             raise ValueError(f"Unknown mode: {mode}.")
+        if any(c not in C.CURSES for c in curses):
+            raise ValueError("Unknown curse.")
+        self.curses = frozenset(curses)
+        self.cost_mult = C.CURSE_COST if "ruinous_toll" in self.curses else 1
+        self.payout = C.CURSE_PAYOUT if "tarnished_spoils" in self.curses else 1.0
         self.mode = mode
         self.pvp = mode == "pvp"
         if self.pvp and not C.PVP_MIN_PLAYERS <= len(names) <= C.MAX_PLAYERS:
@@ -87,7 +94,10 @@ class Game:
         self.difficulty = difficulty
         self.map = mapgen.generate(seed, map_options, players=len(names) if self.pvp else None)
         self.rng = random.Random(self.map["seed"])  # breakdowns; same map seed, same luck
-        self.players = {n: Player(n, i) for i, n in enumerate(names)}
+        colours = colours or {}  # name -> palette index; a seat without one gets the colour of its number
+        if any(c not in range(len(C.PALETTE)) for c in colours.values()) or len(set(colours.values())) < len(colours):
+            raise ValueError("Bad colours.")
+        self.players = {n: Player(n, i, colours.get(n)) for i, n in enumerate(names)}
         self.seats = list(self.players.values())  # by seat number
         self.towers = {}
         self.enemies = []
@@ -149,8 +159,8 @@ class Game:
     def online_count(self):
         return max(1, sum(p.online for p in self.players.values()))
 
-    def add_player(self, name):
-        """Join or rejoin. A returning name gets its requisition and towers back."""
+    def add_player(self, name, colour=None):
+        """Join or rejoin. A returning name gets its requisition, towers and colour back."""
         if name in self.players:
             self.players[name].online = True
             return
@@ -158,7 +168,10 @@ class Game:
             raise Rejected("A PvP battle is already under way and has no free seat.")
         if len(self.players) >= C.MAX_PLAYERS:
             raise Rejected("All seats in this battle are taken.")
-        p = Player(name, len(self.players))
+        taken = {q.colour for q in self.players.values()}
+        if colour is None or colour in taken:
+            colour = next(c for c in range(len(C.PALETTE)) if c not in taken)
+        p = Player(name, len(self.players), colour)
         p.req += 25 * min(self.wave, C.MAX_WAVES)  # latecomers get a little help
         self.players[name] = p
         self.seats.append(p)
@@ -193,23 +206,30 @@ class Game:
         if track not in C.TOWERS[t.kind]["tracks"]:
             raise Rejected("This emplacement cannot be improved that way.")
         attr = "reach" if track == "range" else track
-        cost = C.upgrade_cost(C.TOWERS[t.kind], track, getattr(t, attr))
-        if cost is None:
+        listed = C.upgrade_cost(C.TOWERS[t.kind], track, getattr(t, attr))
+        if listed is None:
             raise Rejected("Already at maximum rank.")
+        cost = round(listed * self.cost_mult)
         self._pay(p, cost)
         setattr(t, attr, getattr(t, attr) + 1)
         t.invested += cost
+        t.listed += listed
         t.refresh()
 
     def repair(self, name, tid):
         """Pay to bring a broken tower back into action."""
         p, t = self._active(name), self._tower(tid)
         self._may_command(p, t)
+        if "unmending" in self.curses:
+            raise Rejected("The Unmending curse forbids repairs. Dismantle it and build again.")
         if not t.broken:
             raise Rejected("That emplacement is not broken.")
-        self._pay(p, C.TOWERS[t.kind]["repair"])
+        self._pay(p, self.repair_price(t))
         t.broken = False
         self.events.append(["fixed", t.id])
+
+    def repair_price(self, tower):
+        return round(C.repair_cost(tower.kind, tower.listed) * self.cost_mult)
 
     def sell(self, name, tid):
         p, t = self._player(name), self._tower(tid)
@@ -293,7 +313,7 @@ class Game:
         cost = C.upgrade_cost(C.TROOPS[kind], track, p.ranks[kind][slot])
         if cost is None:
             raise Rejected("Already at maximum rank.")
-        self._pay(p, cost)
+        self._pay(p, round(cost * self.cost_mult))
         p.ranks[kind][slot] += 1
 
     # ---- simulation -------------------------------------------------------
@@ -309,10 +329,10 @@ class Game:
         # The wave is sized for the players here now, so only they earn its bounties. Someone who joins
         # (or slips back in) after it began would be paid at rates meant for a smaller crowd.
         self.wave_players = {p.name for p in self.players.values() if p.online}
-        hp_mult *= C.wave_hp_multiplier(self.wave) * C.DIFFICULTIES[self.difficulty]
+        hp_mult *= C.wave_hp_multiplier(self.wave) * C.DIFFICULTIES[self.difficulty] * self._curse_health()
         lanes = len(self.map["paths"])
         t, n = 0.5, 0
-        for kind, count, gap in C.wave_spec(self.wave):
+        for kind, count, gap in self._wave_spec():
             spec = C.ENEMIES[kind]
             if spec.get("boss"):
                 # Bosses get tougher rather than more numerous.
@@ -326,22 +346,34 @@ class Game:
                 n += 1
             t += 1.5
 
+    def _wave_spec(self):
+        """This wave's enemies. Under Abomination's March a wave without a boss gets one."""
+        spec = list(C.wave_spec(self.wave))
+        if "abomination_march" in self.curses and not any(C.ENEMIES[kind].get("boss") for kind, _, _ in spec):
+            spec.append(("boss", 1, 1.0))
+        return spec
+
+    def _curse_health(self):
+        return C.CURSE_HEALTH if "thick_blood" in self.curses else 1.0
+
     def _wear(self):
         """Each tower has a small chance to break down as a wave begins."""
+        chance = C.CURSE_BREAKDOWN_CHANCE if "rotting_iron" in self.curses else C.BREAKDOWN_CHANCE
         for t in self.towers.values():
-            if not t.broken and self.rng.random() < C.BREAKDOWN_CHANCE:
+            if not t.broken and self.rng.random() < chance:
                 t.broken = True
                 self.events.append(["broke", t.id, t.x, t.y, t.owner])
 
     def _start_pvp_wave(self):
         """Every living citadel gets its own wave, alternating between the two gates."""
-        hp_mult = C.pvp_wave_hp_multiplier(self.wave) * C.PVP_WAVE_HP * C.DIFFICULTIES[self.difficulty]
+        hp_mult = (C.pvp_wave_hp_multiplier(self.wave) * C.PVP_WAVE_HP * C.DIFFICULTIES[self.difficulty]
+                   * self._curse_health())
         gates = self.map["routes"]["gate"]
         for p in self.seats:
             if not p.alive:
                 continue
             t, n = 0.5, 0
-            for kind, count, gap in C.wave_spec(self.wave):
+            for kind, count, gap in self._wave_spec():
                 spec = C.ENEMIES[kind]
                 number = count if spec.get("boss") else max(1, round(count * C.PVP_WAVE_COUNT))
                 for _ in range(number):
@@ -376,12 +408,12 @@ class Game:
         if self.pvp:  # the bounty goes to whoever landed the kill
             killer = self.players.get(owner)
             if killer:
-                killer.req += e.bounty
+                killer.req += e.bounty * self.payout
                 killer.kills += 1
         else:
             for p in self.players.values():
                 if p.online and (self.wave_players is None or p.name in self.wave_players):
-                    p.req += e.bounty
+                    p.req += e.bounty * self.payout
             if owner in self.players:
                 self.players[owner].kills += 1
         self.events.append(["die", round(e.x, 2), round(e.y, 2), e.kind])
@@ -413,6 +445,8 @@ class Game:
                     continue  # its citadel fell while it was waiting
                 spec = C.ENEMIES[kind]
                 e = Enemy(self._new_id(), kind, lane, spec, hp, bounty, target=target, damage=spec["leak"])
+                if "restless_dead" in self.curses:
+                    e.speed *= C.CURSE_SPEED
                 self._place(e)
                 self.enemies.append(e)
 
@@ -623,12 +657,17 @@ class Game:
             "enemies": [[e.id, e.kind, e.lane, round(e.d, 3), round(max(0.0, e.hp / e.max_hp), 3),
                          (1 if e.slow else 0) | (2 if e.burn_time > 0 else 0), e.owner_index]
                         for e in self.enemies],
-            "towers": [[t.id, t.kind, t.x, t.y, t.speed, t.power, t.owner, t.mode, round(t.angle, 2), t.invested, t.reach, int(t.broken)]
+            "towers": [[t.id, t.kind, t.x, t.y, t.speed, t.power, t.owner, t.mode, round(t.angle, 2), t.invested, t.reach,
+                        self.repair_price(t) if t.broken else 0]  # [11]: what it costs to repair, 0 if working
                        for t in self.towers.values()],
             "players": [{"name": p.name, "req": int(p.req), "online": p.online,
-                         "cd": round(p.strike_cd, 1), "kills": p.kills}
+                         "cd": round(p.strike_cd, 1), "kills": p.kills, "colour": p.colour}
                         for p in self.players.values()],
         }
+        if self.curses:
+            snap["curses"] = [k for k in C.CURSES if k in self.curses]
+        if self.cost_mult != 1:
+            snap["costMult"] = self.cost_mult  # the client multiplies upgrade prices by this
         if self.pvp:
             snap["winner"] = self.winner
             for entry, p in zip(snap["players"], self.players.values()):
