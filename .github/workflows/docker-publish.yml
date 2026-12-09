@@ -6,8 +6,6 @@ name: Docker
 # documentation.
 
 on:
-  schedule:
-    - cron: '17 01 * * *'
   push:
     # Publish semver tags as releases.
     tags: [ 'v*.*.*' ]
