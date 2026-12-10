@@ -408,6 +408,13 @@ connected.
 
 ## 8. Client notes (`static/app.js` and `static/audio.js`)
 
+- **Pixel rendering (v2.0.0 in progress).** `frame` draws the world into `buf`, a canvas of `map.w * 16` by `map.h * 16` pixels, and
+  `blit` (pixel.js) copies it onto the visible `#canvas`. World coordinates stay in tile units: drawing code uses
+  `g.setTransform(PX, ...)`, and only `resize`, `paintTerrain` and `blit` know the screen scale. `tile` is still CSS pixels per tile
+  (popups use it); `scale` is device pixels per buffer pixel. `window.SM.view` reports the sizes for tests. Sprites are text grids
+  in `sprites.js` using the glyphs in `palette.js`; draw them with `SM.Sprites.draw(g, name, cx, cy, {biome, owner, angle, time})`
+  where cx and cy are buffer pixels. Biome art comes from palette slots, so a new biome is one entry in `BIOME_RAMPS`.
+
 - `app.js` remains one IIFE with no framework. `audio.js` is a separate IIFE exposed as `window.SanctumAudio`; the gameplay client sends semantic events to it and does not own playback details. Screens are `<section class="screen">` toggled by `show()`.
 - Settings: `#settings-dialog` is a centred modal window opened by the battle sidebar's Settings button (next to Leave Game) or, on every
   other screen, by the floating `.settings-float` button (hidden in battle through `body[data-screen]`, which `show()` sets). It holds the audio
@@ -440,7 +447,7 @@ connected.
   click anywhere outside it, on Escape, and when a new battle starts. Hidden on narrow
   screens along with the old header text.
 - `web.py` rewrites `index.html` at startup so the scripts and stylesheet are requested as
-  `app.js?v=<hash of all served static files>`, `audio.js?v=...` and `style.css?v=...`. The
+  `app.js?v=<hash of all served static files>`, `audio.js?v=...`, `pixel.js?v=...`, `palette.js?v=...`, `sprites.js?v=...` and `style.css?v=...`. The
   explicit `FILES` whitelist includes the audio asset paths in `AUDIO_ASSETS`. Files are
   sent with `no-cache`, and the server ignores the query string. Static files are read
   once at startup, so restart the server after replacing any of them.

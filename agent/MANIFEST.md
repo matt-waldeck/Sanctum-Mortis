@@ -35,12 +35,16 @@ sanctum-mortis/
 │   ├── style.css
 │   ├── app.js
 │   ├── audio.js
+│   ├── pixel.js
+│   ├── palette.js
+│   ├── sprites.js
 │   └── audio/             (22 original WAV assets)
 └── tests/
     ├── __init__.py
     ├── test_game.py
     ├── test_fuzz.py
     ├── test_net.py
+    ├── test_browser.py
     ├── bot.py
     └── balance.py
 ```
@@ -98,6 +102,9 @@ All but the login screen were captured before the rename; none of them show the 
 | `style.css` | yes | Appearance and layout. | Theme variables in `:root`; layout; audio controls; narrow-screen rules below 800 px. |
 | `app.js` | yes | Game client. | Networking (`connect`, `retry`, `send`, `handle`); screens (`show`, `renderRooms`, `renderRoom`, `addChat`); HUD (`updateHud`, `renderSelected`, `renderAllies`, `renderEnd`); input (armoury, tabs, keys, pointer); art (`paintTerrain`, `drawCitadel`, `drawLiveCitadel`, `drawTower`, `drawTroop`, `drawEnemy`); effects (`addEffect`); semantic audio events; render loop (`frame`). |
 | `audio.js` | yes | Browser audio manager. | Web Audio unlock/loading; music crossfades and cues; SFX throttling/voice limits and stereo panning; master/music/effects buses; saved per-browser settings. See `AUDIO.md`. |
+| `pixel.js` | yes | Pixel rendering foundation. | `PX` (16 buffer pixels per tile), `fitScale` (whole-number scale when it fills 80% of the fit, else the exact fit), `blit` (nearest-neighbour copy; fractional scales go through a whole-number stage then a smooth shrink), drawing helpers `px`, `rect`, `frameRect`, `pixelLine`, `pixelDisc`. Exposed as `window.SM.Pixel`. |
+| `palette.js` | yes | Master palette. | Glyph legend (fixed ramps, four biome slots `ground` `road` `rock` `liquid`, four owner glyphs `5678`), `BIOME_RAMPS` for ash, ice, rust, blight, desert and factory, `variant(biome, ownerColour)`, a load-time check that no glyph is used twice. Exposed as `window.SM.Palette`. |
+| `sprites.js` | yes | Sprite format and loader. | `define` (rows or frames, optional south-east `diag`, `rotates`, `fps`), `get`, `draw`, `frameAt`, `preview`; bakes each sprite once per biome, player colour, frame and facing. Reference sprites `sentry` and `cultist`. Exposed as `window.SM.Sprites`. |
 | `audio/*.wav` | yes | Original local audio assets. | Two looping music beds, victory/defeat cues and 18 UI/gameplay effects. Filenames are served via `AUDIO_ASSETS` in `server/web.py`. |
 
 ## `tests/` (standard library `unittest`)
@@ -108,6 +115,7 @@ All but the login screen were captured before the rename; none of them show the 
 | `test_game.py` | no | 65 tests: map determinism and lane integrity over 500 seeds, PvP map validity; build rules; repair pricing and every curse (`CurseTests`); player colours; ownership and leaving; gifting; orbital strike; defeat; scaling and the small-game income bonus; PvP troops, falls and wins; `RegressionTests` for each bug that was found and fixed. |
 | `test_fuzz.py` | no | 5 seeded tests, about 11 s: random co-op, endless and PvP games, and 8,000 hostile or random protocol messages through the lobby. They check rules rather than outcomes: no crash; no negative or non-finite requisition; no tower on the road, on a rival's ground or on another tower; a refused action changes nothing; gifts conserve money; every snapshot is strict JSON; the server only sends message types `app.js` knows. A failure names the mode, seed and step; `play_randomly(mode, seed)` replays it. One test plants damage to prove the checker can fail. |
 | `test_net.py` | no | 15 tests against a real server on a local port, with a minimal WebSocket client: static files and path traversal; name rules; shared host options, private-room passwords, solo rooms and colour choice; shared battle, rejoin and new map; joining a finished battle; hostile input; ping. |
+| `test_browser.py` | no | 4 tests in headless Chromium against a real server: buffer and canvas sizes, scale following the window, whole-number scale on a sharp screen, sprite loader (player colour, 8 facings, animation frames, biome palettes). Skipped when Playwright or a browser is missing; `SANCTUM_SHOTS=<dir>` saves screenshots. |
 | `bot.py` | no | Computer player used by tests and balancing: `play(seed, players, strikes, build, dt)`, `best_tile()`, `BUILD_ORDER`. |
 | `balance.py` | no | `python -m tests.balance`: veteran win rates for 1, 2, 4 and 6 players. |
 

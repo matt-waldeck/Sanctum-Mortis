@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased (2.0.0 in progress)
+
+- **Pixel renderer foundation (step 1 of the graphics rework).** The battlefield is now drawn into a fixed low-resolution buffer,
+  16 pixels per tile, and scaled up to the screen without smoothing. The scale is the largest whole number that fills at least
+  80% of the space the map could take; otherwise (small windows, or a whole number that would leave a wide border) it uses the exact
+  fit, shown crisply by blowing the buffer up to the next whole number first. The terrain is painted once per map instead of on every
+  resize. Pointer picking, popups and the server are unchanged. Existing entity art is still the v1 vector drawing, now drawn at 16 px
+  per tile, until the terrain, tower and enemy steps replace it with sprites.
+- **New client files.** `pixel.js` (buffer size, scale fitting, blit, pixel drawing helpers), `palette.js` (master palette: 62 glyphs
+  in fixed, biome and player-colour ramps; six biome ramp sets, including desert and factory, which the server does not generate yet) and
+  `sprites.js` (text-grid sprite format, 8 facings from east and south-east art, frames, per-palette baking cache, two reference sprites).
+  All three are on the static whitelist and are versioned by `?v=` like the others.
+- **Browser smoke test.** `tests/test_browser.py` starts the real server, enters a battle in headless Chromium and checks the buffer, the
+  scale rules and the sprite loader. It skips itself when Playwright or a browser is not installed.
+
 ## 1.3.0
 
 - **Browser audio.** Added a standalone Web Audio manager with local master/music/effects controls, persistent per-browser settings, phase-aware looping music, and victory/defeat cues. Added original gothic-industrial music and gameplay/UI effects, driven by existing server gameplay events. Audio assets are served from the existing static web server and are included in the Docker image; no new runtime dependencies or external audio services are required.

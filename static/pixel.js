@@ -1,0 +1,77 @@
+"use strict";
+// Pixel rendering foundation (v2.0.0).
+//
+// The battlefield is drawn into a fixed low-resolution buffer, PX pixels per tile, and the
+// buffer is then scaled up to the screen with nearest-neighbour sampling. World coordinates
+// everywhere else stay in tile units; only this file and the drawing code know about pixels.
+window.SM = window.SM || {};
+(() => {
+const PX = 16;              // buffer pixels per tile
+const MIN_TILE = 8;         // never shrink a tile below this many CSS pixels
+const INTEGER_FILL = 0.8;   // use a whole-number scale only if it fills at least this much of the fit
+
+// Device pixels per buffer pixel. A whole number keeps every pixel square, so it is used when
+// it fills at least INTEGER_FILL of the space the map could take; otherwise (small screens, or
+// a whole number that would leave a wide border) the exact fractional fit is used instead.
+function fitScale(boxW, boxH, dpr, mapW, mapH) {
+  const fit = Math.min(boxW * dpr / (mapW * PX), boxH * dpr / (mapH * PX));
+  const whole = Math.floor(fit);
+  const k = whole >= 1 && whole / fit >= INTEGER_FILL ? whole : fit;
+  return Math.max(k, MIN_TILE * dpr / PX);
+}
+
+// Copy the buffer onto the visible canvas. A whole-number scale is a plain nearest-neighbour
+// copy. A fractional one first blows the buffer up to the next whole number (nearest) and then
+// shrinks that smoothly, which keeps edges crisp instead of leaving uneven pixel widths.
+let stage = null;
+function blit(view, buf, scale) {
+  const g = view.getContext("2d");
+  g.imageSmoothingEnabled = false;
+  if (Number.isInteger(scale)) { g.drawImage(buf, 0, 0, view.width, view.height); return; }
+  const up = Math.ceil(scale);
+  stage = stage || document.createElement("canvas");
+  if (stage.width !== buf.width * up || stage.height !== buf.height * up) {
+    stage.width = buf.width * up; stage.height = buf.height * up;
+  }
+  const s = stage.getContext("2d");
+  s.imageSmoothingEnabled = false;
+  s.drawImage(buf, 0, 0, stage.width, stage.height);
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(stage, 0, 0, view.width, view.height);
+}
+
+// ---- pixel drawing helpers (buffer pixels; callers pass whole numbers) ----
+function px(g, x, y, colour, w = 1, h = 1) { g.fillStyle = colour; g.fillRect(x, y, w, h); }
+function rect(g, x, y, w, h, colour) { g.fillStyle = colour; g.fillRect(x, y, w, h); }
+function frameRect(g, x, y, w, h, colour) {
+  g.fillStyle = colour;
+  g.fillRect(x, y, w, 1); g.fillRect(x, y + h - 1, w, 1);
+  g.fillRect(x, y + 1, 1, h - 2); g.fillRect(x + w - 1, y + 1, 1, h - 2);
+}
+// Bresenham line; every step is a whole pixel. `every` > 1 leaves gaps for dotted lines.
+function pixelLine(g, x0, y0, x1, y1, colour, every = 1) {
+  x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx + dy, n = 0;
+  g.fillStyle = colour;
+  for (;;) {
+    if (n++ % every === 0) g.fillRect(x0, y0, 1, 1);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * err;
+    if (e2 >= dy) { err += dy; x0 += sx; }
+    if (e2 <= dx) { err += dx; y0 += sy; }
+  }
+}
+// Pixel disc by distance test (no antialiasing); `hollow` draws just the one-pixel ring.
+function pixelDisc(g, cx, cy, r, colour, hollow = false) {
+  cx = Math.round(cx); cy = Math.round(cy); r = Math.round(r);
+  g.fillStyle = colour;
+  for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
+    const d = x * x + y * y;
+    if (hollow ? d <= r * r + r && d > (r - 1) * (r - 1) + (r - 1) : d <= r * r + r) g.fillRect(cx + x, cy + y, 1, 1);
+  }
+}
+
+window.SM.Pixel = { PX, fitScale, blit, px, rect, frameRect, pixelLine, pixelDisc };
+})();

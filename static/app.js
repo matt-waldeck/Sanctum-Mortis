@@ -2,6 +2,7 @@
 (() => {
 const $ = id => document.getElementById(id);
 const TAU = Math.PI * 2;
+const { PX, fitScale, blit } = window.SM.Pixel; // the battlefield is drawn PX pixels per tile, then scaled up
 let PLAYER_COLOURS = ["#d8a93c", "#4fa3c7", "#b4524a", "#7fae57", "#9a77c4", "#d9d3c1"];
 const BIOMES = {
   ash:    { ground: "#36312c", speck: "#4a433b", path: "#6a5b49", edge: "#221d19", rock: "#7a6f62", label: "Ash wastes" },
@@ -638,8 +639,9 @@ $("chat-input").addEventListener("keydown", e => { if (e.key === "Escape") { $("
 document.addEventListener("keyup", e => { shiftDown = e.shiftKey; });
 
 // ---------------------------------------------------------------- canvas input
-const canvas = $("canvas"), ctx = canvas.getContext("2d");
-let tile = 24, dpr = 1;
+// `canvas` is what the player sees; `buf` is the low-resolution picture the world is drawn into.
+const canvas = $("canvas"), buf = document.createElement("canvas"), bctx = buf.getContext("2d");
+let tile = 24, dpr = 1, scale = 1, terrainFor = null; // tile: CSS pixels per tile; scale: device pixels per buffer pixel
 
 function point(e) {
   const r = canvas.getBoundingClientRect();
@@ -677,13 +679,16 @@ canvas.onpointerdown = e => {
 function resize() {
   if (!map || $("game").hidden) return;
   const box = $("field").getBoundingClientRect();
-  tile = Math.max(8, Math.min(box.width / map.w, box.height / map.h));
   dpr = window.devicePixelRatio || 1;
+  scale = fitScale(box.width, box.height, dpr, map.w, map.h);
+  tile = PX * scale / dpr;
   canvas.style.width = `${tile * map.w}px`;
   canvas.style.height = `${tile * map.h}px`;
-  canvas.width = Math.round(tile * map.w * dpr);
-  canvas.height = Math.round(tile * map.h * dpr);
-  paintTerrain();
+  canvas.width = Math.round(PX * map.w * scale);
+  canvas.height = Math.round(PX * map.h * scale);
+  buf.width = PX * map.w; buf.height = PX * map.h; // fixed per map, whatever the window does
+  if (terrainFor !== map) { paintTerrain(); terrainFor = map; }
+  window.SM.view = { px: PX, scale, tile, dpr, buffer: [buf.width, buf.height], canvas: [canvas.width, canvas.height] };
 }
 new ResizeObserver(resize).observe($("field"));
 
@@ -711,9 +716,9 @@ function line(g, x1, y1, x2, y2, colour, width) {
 
 function paintTerrain() {
   terrain = document.createElement("canvas");
-  terrain.width = canvas.width; terrain.height = canvas.height;
+  terrain.width = buf.width; terrain.height = buf.height;
   const g = terrain.getContext("2d"), b = BIOMES[map.biome], rnd = seeded(map.seed);
-  g.scale(tile * dpr, tile * dpr);
+  g.scale(PX, PX);
   g.fillStyle = b.ground; g.fillRect(0, 0, map.w, map.h);
   for (let i = 0; i < 2600; i++) {
     g.globalAlpha = 0.25 + rnd() * 0.5;
@@ -1060,10 +1065,10 @@ function drawLiveCitadel(g, cx, cy, i, time) {
 function frame(now) {
   requestAnimationFrame(frame);
   if (!map || !snap || !terrain || $("game").hidden) return;
-  const g = ctx, time = now / 1000;
+  const g = bctx, time = now / 1000;
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.drawImage(terrain, 0, 0);
-  g.setTransform(tile * dpr, 0, 0, tile * dpr, 0, 0);
+  g.setTransform(PX, 0, 0, PX, 0, 0);
   g.lineCap = "round";
 
   const selected = selectedId !== null && towerById(selectedId);
@@ -1125,6 +1130,7 @@ function frame(now) {
     g.strokeStyle = `rgba(210,40,25,${1 - (now - flash) / 400})`; g.lineWidth = 0.9;
     g.strokeRect(0, 0, map.w, map.h);
   }
+  blit(canvas, buf, scale);
 }
 requestAnimationFrame(frame);
 })();

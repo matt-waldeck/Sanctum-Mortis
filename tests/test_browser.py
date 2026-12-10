@@ -1,0 +1,152 @@
+"""Browser smoke test for the pixel renderer.
+
+Starts the real server, opens the page in headless Chromium, enters a battle and checks the
+low-resolution buffer, the scale and the sprite loader. Skipped when Playwright or a browser
+is not installed (pip install playwright; playwright install chromium).
+
+Set SANCTUM_SHOTS to a directory to also save screenshots there.
+"""
+import os
+import socket
+import subprocess
+import sys
+import time
+import unittest
+import urllib.request
+from pathlib import Path
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:  # pragma: no cover
+    sync_playwright = None
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@unittest.skipIf(sync_playwright is None, "playwright is not installed")
+class PixelRendererTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.port = free_port()
+        env = dict(os.environ, HOST="127.0.0.1", PORT=str(cls.port))
+        cls.server = subprocess.Popen([sys.executable, "-m", "server"], cwd=ROOT, env=env,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(50):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{cls.port}/healthz", timeout=0.5)
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            cls.server.kill()
+            raise RuntimeError("server did not start")
+        cls.pw = sync_playwright().start()
+        try:
+            cls.browser = cls.pw.chromium.launch()
+        except Exception as exc:  # no browser binary installed
+            cls.pw.stop()
+            cls.server.kill()
+            raise unittest.SkipTest(f"chromium is not available: {exc}")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+        cls.server.kill()
+        cls.server.wait()
+
+    def open_battle(self, width, height, dpr=1):
+        ctx = self.browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=dpr)
+        self.addCleanup(ctx.close)
+        page = ctx.new_page()
+        self.errors = []
+        page.on("console", lambda m: self.errors.append(m.text) if m.type == "error" else None)
+        page.on("pageerror", lambda e: self.errors.append(str(e)))
+        page.goto(f"http://127.0.0.1:{self.port}/")
+        page.fill("#name", "Tester")
+        page.click("#login-form button.primary")
+        page.click("#create")
+        page.click("#start")
+        page.wait_for_selector("#game:not([hidden])")
+        page.wait_for_function("window.SM && window.SM.view")
+        page.wait_for_timeout(400)  # a few frames
+        return page
+
+    def shot(self, page, name):
+        out = os.environ.get("SANCTUM_SHOTS")
+        if out:
+            Path(out).mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(Path(out) / name))
+
+    def test_buffer_and_scale(self):
+        page = self.open_battle(1500, 850)
+        view = page.evaluate("window.SM.view")
+        px, (bw, bh), (cw, ch) = view["px"], view["buffer"], view["canvas"]
+        self.assertEqual(px, 16)
+        self.assertEqual((bw % px, bh % px), (0, 0))
+        self.assertEqual((cw, ch), (round(bw * view["scale"]), round(bh * view["scale"])))
+        # the canvas shows the whole map and nothing else: its CSS size is exactly the map's
+        css = page.evaluate("(() => { const r = document.getElementById('canvas').getBoundingClientRect(); return [r.width, r.height]; })()")
+        self.assertAlmostEqual(css[0], bw * view["scale"] / view["dpr"], delta=1)
+        self.assertAlmostEqual(css[1], bh * view["scale"] / view["dpr"], delta=1)
+        # it fits inside the field
+        field = page.evaluate("(() => { const r = document.getElementById('field').getBoundingClientRect(); return [r.width, r.height]; })()")
+        self.assertLessEqual(css[0], field[0] + 1)
+        self.assertLessEqual(css[1], field[1] + 1)
+        self.shot(page, "battle-1500x850.png")
+        self.assertEqual(self.errors, [])
+
+    def test_scale_follows_window(self):
+        page = self.open_battle(1500, 850)
+        big = page.evaluate("window.SM.view")
+        page.set_viewport_size({"width": 700, "height": 500})
+        page.wait_for_timeout(300)
+        small = page.evaluate("window.SM.view")
+        self.assertLess(small["scale"], big["scale"])
+        self.assertEqual(small["buffer"], big["buffer"])  # the picture itself never changes size
+        self.shot(page, "battle-700x500.png")
+        self.assertEqual(self.errors, [])
+
+    def test_whole_number_scale_on_a_sharp_screen(self):
+        page = self.open_battle(1500, 850, dpr=2)
+        view = page.evaluate("window.SM.view")
+        self.assertEqual(view["scale"], int(view["scale"]))
+        self.assertEqual(self.errors, [])
+
+    def test_sprite_loader(self):
+        page = self.open_battle(1000, 700)
+        result = page.evaluate("""() => {
+          const S = window.SM.Sprites, pix = (c, x, y) => [...c.getContext('2d').getImageData(x, y, 1, 1).data];
+          const east = S.get('sentry', { owner: '#4fa3c7', angle: 0 });
+          const facings = new Set();
+          for (let i = 0; i < 8; i++) facings.add(S.get('sentry', { angle: i * Math.PI / 4 }).toDataURL());
+          return {
+            size: [east.width, east.height],
+            owner: pix(east, 6, 7),                       // the player-colour pixel of the sentry
+            other: pix(S.get('sentry', { owner: '#b4524a' }), 6, 7),
+            facings: facings.size,
+            frames: new Set([0, 1].map(f => S.get('cultist', { frame: f }).toDataURL())).size,
+            ashGround: window.SM.Palette.variant('ash').css.get('c'),
+            desertGround: window.SM.Palette.variant('desert').css.get('c'),
+            glyphs: window.SM.Palette.LEGEND.size,
+            sheet: [S.preview().width, S.preview().height],
+          };
+        }""")
+        self.assertEqual(result["size"], [16, 16])
+        self.assertEqual(result["owner"][:3], [0x4f, 0xa3, 0xc7])   # the owner ramp's base shade is the colour itself
+        self.assertNotEqual(result["owner"], result["other"])
+        self.assertEqual(result["facings"], 8)                        # eight distinct facings
+        self.assertEqual(result["frames"], 2)                         # the animation has two different frames
+        self.assertNotEqual(result["ashGround"], result["desertGround"])
+        self.assertGreater(result["glyphs"], 40)
+        self.assertEqual(self.errors, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
