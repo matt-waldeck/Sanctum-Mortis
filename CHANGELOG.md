@@ -12,6 +12,12 @@
   in fixed, biome and player-colour ramps; six biome ramp sets, including desert and factory, which the server does not generate yet) and
   `sprites.js` (text-grid sprite format, 8 facings from east and south-east art, frames, per-palette baking cache, two reference sprites).
   All three are on the static whitelist and are versioned by `?v=` like the others.
+- **Terrain in pixels (step 2).** New `terrain.js` paints the whole battlefield tile by tile: mottled ground and craters, roads
+  with lit and shaded edges and rounded corners (drawn from the map's `#` tiles), ruins, relics, gates, and the citadel. Water (`~`)
+  has a wobbling shoreline that flows across tile borders and a 3-frame shimmer; bridges (`=`) draw over it as planks, or riveted
+  plating in the factory biome. The server does not send water or bridges yet, but the painter renders them from any map, which is how
+  they are tested. Props come from per-biome lists (`OBSTACLES`), so desert (dunes, spires) and factory (machine stacks, pipes) already
+  have their own. Claims are tinted with a dither instead of alpha. Painting a large map takes about 80 ms, once per battle.
 - **Browser smoke test.** `tests/test_browser.py` starts the real server, enters a battle in headless Chromium and checks the buffer, the
   scale rules and the sprite loader. It skips itself when Playwright or a browser is not installed.
 

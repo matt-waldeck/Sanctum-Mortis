@@ -715,104 +715,7 @@ function line(g, x1, y1, x2, y2, colour, width) {
 }
 
 function paintTerrain() {
-  terrain = document.createElement("canvas");
-  terrain.width = buf.width; terrain.height = buf.height;
-  const g = terrain.getContext("2d"), b = BIOMES[map.biome], rnd = seeded(map.seed);
-  g.scale(PX, PX);
-  g.fillStyle = b.ground; g.fillRect(0, 0, map.w, map.h);
-  for (let i = 0; i < 2600; i++) {
-    g.globalAlpha = 0.25 + rnd() * 0.5;
-    g.fillStyle = rnd() < 0.5 ? b.speck : b.edge;
-    const s = 0.04 + rnd() * 0.14;
-    g.fillRect(rnd() * map.w, rnd() * map.h, s, s);
-  }
-  for (let i = 0; i < 14; i++) { // craters
-    const x = rnd() * map.w, y = rnd() * map.h, r = 0.4 + rnd() * 1.1;
-    g.globalAlpha = 0.35; disc(g, x, y, r, b.edge, b.speck, 0.1);
-  }
-  g.globalAlpha = 1;
-  if (map.claims) { // each player's ground, faintly tinted in their colour
-    map.claims.forEach((row, y) => [...row].forEach((c, x) => {
-      if (c !== ".") { g.fillStyle = seatColour(+c); g.globalAlpha = 0.17; g.fillRect(x, y, 1, 1); }
-    }));
-    g.globalAlpha = 1;
-  }
-  g.lineCap = "round"; g.lineJoin = "round";
-  for (const [colour, width] of [[b.edge, 1.08], [b.path, 0.86]]) {
-    for (const path of map.roads || map.paths) {
-      g.strokeStyle = colour; g.lineWidth = width; g.beginPath();
-      path.forEach(([x, y], i) => i ? g.lineTo(x + 0.5, y + 0.5) : g.moveTo(x + 0.5, y + 0.5));
-      g.stroke();
-    }
-  }
-  map.tiles.forEach((row, y) => [...row].forEach((c, x) => {
-    if (c === "#") {
-      for (let i = 0; i < 4; i++) { g.fillStyle = b.edge; g.globalAlpha = 0.35; g.fillRect(x + rnd(), y + rnd(), 0.09, 0.07); }
-      g.globalAlpha = 1;
-    } else if (c === "x" && !(map.citadels || [map.citadel]).some(([cx, cy]) => Math.max(Math.abs(x - cx), Math.abs(y - cy)) <= 1)) {
-      drawRuin(g, x, y, b, rnd);
-    } else if (c === "*") {
-      g.strokeStyle = "#e8c66a"; g.lineWidth = 0.05; g.globalAlpha = 0.85;
-      g.strokeRect(x + 0.1, y + 0.1, 0.8, 0.8);
-      disc(g, x + 0.5, y + 0.5, 0.24, null, "#e8c66a", 0.04);
-      line(g, x + 0.5, y + 0.18, x + 0.5, y + 0.82, "#e8c66a", 0.04);
-      line(g, x + 0.18, y + 0.5, x + 0.82, y + 0.5, "#e8c66a", 0.04);
-      g.globalAlpha = 1;
-    } else if (c === ".") {
-      g.strokeStyle = "#00000022"; g.lineWidth = 0.02; g.strokeRect(x, y, 1, 1);
-    }
-  }));
-  if (map.citadels) { // PvP: gates here, citadels are drawn live (they have owners and health)
-    for (const [x, y] of map.gates) drawGate(g, x + 0.5, y + 0.5);
-  } else {
-    for (const path of map.paths) drawGate(g, path[0][0] + 0.5, path[0][1] + 0.5);
-    drawCitadel(g, map.citadel[0] + 0.5, map.citadel[1] + 0.5);
-  }
-}
-function drawRuin(g, x, y, b, rnd) {
-  g.fillStyle = "#0005"; g.fillRect(x + 0.18, y + 0.22, 0.78, 0.74);
-  if (rnd() < 0.45) { // broken gothic masonry
-    const h = () => 0.1 + rnd() * 0.35;
-    poly(g, [[x + 0.08, y + 0.92], [x + 0.08, y + h()], [x + 0.35, y + h() + 0.15], [x + 0.55, y + h()],
-      [x + 0.92, y + h() + 0.2], [x + 0.92, y + 0.92]], b.rock, b.edge, 0.07);
-    g.fillStyle = b.edge; g.beginPath(); g.arc(x + 0.5, y + 0.62, 0.13, Math.PI, 0);
-    g.lineTo(x + 0.63, y + 0.86); g.lineTo(x + 0.37, y + 0.86); g.fill();
-  } else { // rock outcrop
-    const pts = [];
-    for (let i = 0; i < 7; i++) {
-      const a = i / 7 * TAU, r = 0.28 + rnd() * 0.22;
-      pts.push([x + 0.5 + Math.cos(a) * r, y + 0.5 + Math.sin(a) * r]);
-    }
-    poly(g, pts, b.rock, b.edge, 0.07);
-    poly(g, [pts[3], pts[4], pts[5], [x + 0.5, y + 0.5]], "#ffffff1c");
-  }
-}
-function drawGate(g, x, y) {
-  x = Math.min(map.w - 0.7, Math.max(0.7, x)); y = Math.min(map.h - 0.7, Math.max(0.7, y));
-  disc(g, x, y, 0.68, "#1a0707", "#8e2b20", 0.14);
-  for (let i = 0; i < 8; i++) {
-    const a = i / 8 * TAU;
-    poly(g, [[x + Math.cos(a - 0.18) * 0.62, y + Math.sin(a - 0.18) * 0.62], [x + Math.cos(a) * 0.98, y + Math.sin(a) * 0.98],
-      [x + Math.cos(a + 0.18) * 0.62, y + Math.sin(a + 0.18) * 0.62]], "#5c1a14");
-  }
-  disc(g, x, y, 0.3, "#c2452c");
-}
-function drawCitadel(g, x, y, colour = "#c29b52") {
-  g.fillStyle = "#0007"; g.fillRect(x - 1.25, y - 1.15, 2.7, 2.65);
-  g.fillStyle = "#57514a"; g.fillRect(x - 1.3, y - 1.3, 2.6, 2.6);
-  g.strokeStyle = colour; g.lineWidth = 0.1; g.strokeRect(x - 1.3, y - 1.3, 2.6, 2.6);
-  for (const dx of [-1.15, 1.15]) for (const dy of [-1.15, 1.15]) {
-    disc(g, x + dx, y + dy, 0.36, "#6d665c", "#23201c", 0.07);
-    poly(g, [[x + dx - 0.2, y + dy + 0.1], [x + dx, y + dy - 0.5], [x + dx + 0.2, y + dy + 0.1]], "#6a231c", "#23201c", 0.04);
-  }
-  poly(g, [[x - 0.72, y + 0.9], [x - 0.72, y - 0.3], [x, y - 1.2], [x + 0.72, y - 0.3], [x + 0.72, y + 0.9]], "#3a342e", colour, 0.07);
-  disc(g, x, y - 0.15, 0.32, "#e8a63c", "#23201c", 0.07);
-  for (let i = 0; i < 4; i++) {
-    const a = i * Math.PI / 4;
-    line(g, x - Math.cos(a) * 0.3, y - 0.15 - Math.sin(a) * 0.3, x + Math.cos(a) * 0.3, y - 0.15 + Math.sin(a) * 0.3, "#23201c", 0.035);
-  }
-  g.fillStyle = "#17130f"; g.beginPath(); g.arc(x, y + 0.55, 0.24, Math.PI, 0);
-  g.lineTo(x + 0.24, y + 0.9); g.lineTo(x - 0.24, y + 0.9); g.fill();
+  terrain = window.SM.Terrain.render(map, { seatColour });
 }
 
 function drawTower(g, kind, x, y, ranks, angle, colour, time, broken = false) {
@@ -1052,7 +955,7 @@ function drawLiveCitadel(g, cx, cy, i, time) {
   const q = snap.players[i], colour = seatColour(i);
   g.save();
   if (q && !q.alive) g.globalAlpha = 0.35;
-  drawCitadel(g, cx + 0.5, cy + 0.5, colour);
+  window.SM.Terrain.drawCitadel(g, cx, cy, colour, map.biome);
   g.restore();
   if (!q) return;
   const above = cy >= 3, ty = above ? cy - 1.62 : cy + 2.2, frac = Math.max(0, q.hp) / content.pvpHealth;
@@ -1067,7 +970,9 @@ function frame(now) {
   if (!map || !snap || !terrain || $("game").hidden) return;
   const g = bctx, time = now / 1000;
   g.setTransform(1, 0, 0, 1, 0, 0);
-  g.drawImage(terrain, 0, 0);
+  g.drawImage(terrain.base, 0, 0);
+  if (terrain.water) g.drawImage(terrain.water[Math.floor(time * 2.5) % terrain.water.length], 0, 0);
+  if (terrain.deck) g.drawImage(terrain.deck, 0, 0);
   g.setTransform(PX, 0, 0, PX, 0, 0);
   g.lineCap = "round";
 

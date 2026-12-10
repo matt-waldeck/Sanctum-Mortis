@@ -73,5 +73,23 @@ function pixelDisc(g, cx, cy, r, colour, hollow = false) {
   }
 }
 
-window.SM.Pixel = { PX, fitScale, blit, px, rect, frameRect, pixelLine, pixelDisc };
+// Filled polygon by scanline at pixel centres (even-odd), points in buffer pixels.
+function pixelPoly(g, pts, colour) {
+  g.fillStyle = colour;
+  const ys = pts.map(p => p[1]), y0 = Math.floor(Math.min(...ys)), y1 = Math.ceil(Math.max(...ys));
+  for (let y = y0; y < y1; y++) {
+    const cy = y + 0.5, xs = [];
+    for (let i = 0; i < pts.length; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % pts.length];
+      if ((ay <= cy && by > cy) || (by <= cy && ay > cy)) xs.push(ax + (cy - ay) / (by - ay) * (bx - ax));
+    }
+    xs.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const xa = Math.round(xs[i]), xb = Math.round(xs[i + 1]);
+      if (xb > xa) g.fillRect(xa, y, xb - xa, 1);
+    }
+  }
+}
+
+window.SM.Pixel = { PX, fitScale, blit, px, rect, frameRect, pixelLine, pixelDisc, pixelPoly };
 })();

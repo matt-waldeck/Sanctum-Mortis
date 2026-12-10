@@ -147,6 +147,35 @@ class PixelRendererTest(unittest.TestCase):
         self.assertGreater(result["glyphs"], 40)
         self.assertEqual(self.errors, [])
 
+    def test_terrain_painter(self):
+        page = self.open_battle(1000, 700)
+        result = page.evaluate("""() => {
+          const T = SM.Terrain, url = c => c.toDataURL();
+          const rows = ["#####.....", "#.~~~.x...", "#.~~~.....", "###=###...", "..~~~.*...", "..~~~.....", ".........."];
+          const wet = { w: 10, h: 7, tiles: rows, seed: 9, biome: "ash", paths: [[[0, 0]]], citadel: [9, 6] };
+          const dry = { ...wet, tiles: rows.map(r => r.replace(/[~=]/g, "#")) };
+          const a = T.render(wet), b = T.render(wet), c = T.render(dry);
+          const odd = T.render({ ...wet, tiles: rows.map(r => r.replace("x", "?")) });
+          return {
+            size: [a.base.width, a.base.height],
+            frames: a.water.length, framesDiffer: new Set(a.water.map(url)).size,
+            hasDeck: !!a.deck, dryWater: c.water, dryDeck: c.deck,
+            same: url(a.base) === url(b.base) && url(a.water[1]) === url(b.water[1]) && url(a.deck) === url(b.deck),
+            biomesDiffer: url(T.render({ ...wet, biome: "desert" }).base) !== url(a.base),
+            unknownTile: odd.base.width,
+          };
+        }""")
+        self.assertEqual(result["size"], [160, 112])
+        self.assertEqual(result["frames"], 3)
+        self.assertEqual(result["framesDiffer"], 3)       # the shimmer really changes between frames
+        self.assertTrue(result["hasDeck"])
+        self.assertIsNone(result["dryWater"])             # no water, no water layer
+        self.assertIsNone(result["dryDeck"])
+        self.assertTrue(result["same"])                   # same map, same picture, every time
+        self.assertTrue(result["biomesDiffer"])
+        self.assertEqual(result["unknownTile"], 160)      # an unknown tile character is just ground
+        self.assertEqual(self.errors, [])
+
 
 if __name__ == "__main__":
     unittest.main()

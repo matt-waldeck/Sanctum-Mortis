@@ -38,6 +38,7 @@ sanctum-mortis/
 │   ├── pixel.js
 │   ├── palette.js
 │   ├── sprites.js
+│   ├── terrain.js
 │   └── audio/             (22 original WAV assets)
 └── tests/
     ├── __init__.py
@@ -105,6 +106,7 @@ All but the login screen were captured before the rename; none of them show the 
 | `pixel.js` | yes | Pixel rendering foundation. | `PX` (16 buffer pixels per tile), `fitScale` (whole-number scale when it fills 80% of the fit, else the exact fit), `blit` (nearest-neighbour copy; fractional scales go through a whole-number stage then a smooth shrink), drawing helpers `px`, `rect`, `frameRect`, `pixelLine`, `pixelDisc`. Exposed as `window.SM.Pixel`. |
 | `palette.js` | yes | Master palette. | Glyph legend (fixed ramps, four biome slots `ground` `road` `rock` `liquid`, four owner glyphs `5678`), `BIOME_RAMPS` for ash, ice, rust, blight, desert and factory, `variant(biome, ownerColour)`, a load-time check that no glyph is used twice. Exposed as `window.SM.Palette`. |
 | `sprites.js` | yes | Sprite format and loader. | `define` (rows or frames, optional south-east `diag`, `rotates`, `fps`), `get`, `draw`, `frameAt`, `preview`; bakes each sprite once per biome, player colour, frame and facing. Reference sprites `sentry` and `cultist`. Exposed as `window.SM.Sprites`. |
+| `terrain.js` | yes | Terrain painter. | `SM.Terrain.render(map, {seatColour, citadelColour})` returns `{base, water, deck}` pictures at 16 px per tile (water is 3 frames or null, deck is null when there are no bridges); `drawCitadel(g, tx, ty, colour, biome)` and `drawGate`. Tile characters `.` `#` `x` `*` `~` `=`. Per-biome props in `OBSTACLES`, bridge styles in `DECKS`. Pure functions of the map and its seed. |
 | `audio/*.wav` | yes | Original local audio assets. | Two looping music beds, victory/defeat cues and 18 UI/gameplay effects. Filenames are served via `AUDIO_ASSETS` in `server/web.py`. |
 
 ## `tests/` (standard library `unittest`)
@@ -115,7 +117,7 @@ All but the login screen were captured before the rename; none of them show the 
 | `test_game.py` | no | 65 tests: map determinism and lane integrity over 500 seeds, PvP map validity; build rules; repair pricing and every curse (`CurseTests`); player colours; ownership and leaving; gifting; orbital strike; defeat; scaling and the small-game income bonus; PvP troops, falls and wins; `RegressionTests` for each bug that was found and fixed. |
 | `test_fuzz.py` | no | 5 seeded tests, about 11 s: random co-op, endless and PvP games, and 8,000 hostile or random protocol messages through the lobby. They check rules rather than outcomes: no crash; no negative or non-finite requisition; no tower on the road, on a rival's ground or on another tower; a refused action changes nothing; gifts conserve money; every snapshot is strict JSON; the server only sends message types `app.js` knows. A failure names the mode, seed and step; `play_randomly(mode, seed)` replays it. One test plants damage to prove the checker can fail. |
 | `test_net.py` | no | 15 tests against a real server on a local port, with a minimal WebSocket client: static files and path traversal; name rules; shared host options, private-room passwords, solo rooms and colour choice; shared battle, rejoin and new map; joining a finished battle; hostile input; ping. |
-| `test_browser.py` | no | 4 tests in headless Chromium against a real server: buffer and canvas sizes, scale following the window, whole-number scale on a sharp screen, sprite loader (player colour, 8 facings, animation frames, biome palettes). Skipped when Playwright or a browser is missing; `SANCTUM_SHOTS=<dir>` saves screenshots. |
+| `test_browser.py` | no | 5 tests in headless Chromium against a real server: buffer and canvas sizes, scale following the window, whole-number scale on a sharp screen, sprite loader (player colour, 8 facings, animation frames, biome palettes), terrain painter (water frames, bridges, determinism, unknown tiles). Skipped when Playwright or a browser is missing; `SANCTUM_SHOTS=<dir>` saves screenshots. |
 | `bot.py` | no | Computer player used by tests and balancing: `play(seed, players, strikes, build, dt)`, `best_tile()`, `BUILD_ORDER`. |
 | `balance.py` | no | `python -m tests.balance`: veteran win rates for 1, 2, 4 and 6 players. |
 

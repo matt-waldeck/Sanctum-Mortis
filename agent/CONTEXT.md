@@ -414,6 +414,11 @@ connected.
   (popups use it); `scale` is device pixels per buffer pixel. `window.SM.view` reports the sizes for tests. Sprites are text grids
   in `sprites.js` using the glyphs in `palette.js`; draw them with `SM.Sprites.draw(g, name, cx, cy, {biome, owner, angle, time})`
   where cx and cy are buffer pixels. Biome art comes from palette slots, so a new biome is one entry in `BIOME_RAMPS`.
+- **Terrain.** `paintTerrain` calls `SM.Terrain.render(map, {seatColour})` once per battle; `frame` draws `base`, then one of the
+  `water` frames (`floor(time * 2.5) % 3`), then `deck`, then everything live. Live citadels use `SM.Terrain.drawCitadel`. To change
+  how a biome looks, edit its ramps in `palette.js`; to give it different obstacles or a different bridge, add a row to `OBSTACLES` or
+  `DECKS` in `terrain.js`. The painter needs only `w`, `h`, `tiles`, `seed`, `biome` and the lane or citadel fields, so test maps can
+  be written by hand (see `test_terrain_painter`).
 
 - `app.js` remains one IIFE with no framework. `audio.js` is a separate IIFE exposed as `window.SanctumAudio`; the gameplay client sends semantic events to it and does not own playback details. Screens are `<section class="screen">` toggled by `show()`.
 - Settings: `#settings-dialog` is a centred modal window opened by the battle sidebar's Settings button (next to Leave Game) or, on every
