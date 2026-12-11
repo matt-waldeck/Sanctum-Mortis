@@ -518,7 +518,7 @@ function buildArmoury() {
     const icon = el("canvas", { width: 68, height: 68 });
     const g = icon.getContext("2d");
     g.scale(68, 68);
-    if (troops) drawTroop(g, kind, 0.5, 0.5, -Math.PI / 2, 0, 1, seatColour(meIndex()));
+    if (troops) drawTroop(g, kind, 0.5, 0.5, -Math.PI / 2, 0, 1, seatColour(meIndex()), true);
     else drawTower(g, kind, 0.5, 0.5, [0, 0, 0], -Math.PI / 2, seatColour(meIndex()), 0);
     const b = el("button", { title: d.desc, onclick: () => (troops ? pickTroop : pick)(kind) }, icon,
       el("span", {}, `${i + 1}. ${d.name}`, el("em", { textContent: d.cost })));
@@ -723,74 +723,10 @@ function drawTower(g, kind, x, y, ranks, angle, colour, time, broken = false) {
 }
 
 function drawEnemy(g, kind, x, y, angle, time, id) {
-  g.save(); g.translate(x, y); g.rotate(angle);
-  const w = Math.sin(time * 9 + id) * 0.05;
-  g.fillStyle = "#0006"; g.beginPath(); g.ellipse(0.02, 0.08, 0.28, 0.2, 0, 0, TAU); g.fill();
-  if (kind === "cultist") {
-    poly(g, [[0.24, 0], [-0.14, -0.2 - w], [-0.24, 0], [-0.14, 0.2 - w]], "#8c2f2a", "#1c0b0a", 0.05);
-    disc(g, 0.04, 0, 0.1, "#d8c7a4"); line(g, 0, 0.17, 0.3, 0.17, "#b9b4a8", 0.05);
-  } else if (kind === "skitter") {
-    for (const s of [-1, 1]) for (let i = -1; i <= 1; i++)
-      line(g, i * 0.07, 0, i * 0.14 + w * i * s, s * 0.22, "#c68be0", 0.035);
-    g.fillStyle = "#5b2f6e"; g.beginPath(); g.ellipse(-0.02, 0, 0.17, 0.11, 0, 0, TAU); g.fill();
-    disc(g, 0.15, 0, 0.065, "#e4b6f5");
-  } else if (kind === "brute") {
-    disc(g, -0.02, 0, 0.27, "#a4685a", "#2d1410", 0.06);
-    for (const s of [-1, 1]) disc(g, 0.17 + w * s, s * 0.27, 0.12, "#c08574", "#2d1410", 0.05);
-    disc(g, 0.17, 0, 0.11, "#e0bfa8"); line(g, -0.18, -0.12, 0.02, 0.14, "#4c1d17", 0.05);
-  } else if (kind === "husk") {
-    for (const s of [-1, 1]) { g.fillStyle = "#22221f"; g.fillRect(-0.36, s * 0.3 - 0.08, 0.72, 0.16); }
-    poly(g, [[0.34, -0.16], [0.34, 0.16], [0.12, 0.26], [-0.34, 0.24], [-0.34, -0.24], [0.12, -0.26]], "#69716a", "#161815", 0.06);
-    disc(g, -0.04, 0, 0.14, "#4b524b", "#161815", 0.04);
-    line(g, 0.04, 0, 0.46, 0, "#2b2e2a", 0.09); disc(g, 0.25, 0, 0.045, "#ff5a36");
-  } else if (kind === "choir") {
-    disc(g, 0, 0, 0.38 + w, null, "#a8d65a55", 0.04);
-    poly(g, [[0.2, -0.1], [0.2, 0.1], [-0.28, 0.26], [-0.28, -0.26]], "#56702c", "#17200a", 0.05);
-    disc(g, 0.06, 0, 0.13, "#c3da7c"); disc(g, 0.11, -0.04, 0.025, "#1a1f08"); disc(g, 0.11, 0.04, 0.025, "#1a1f08");
-  } else { // boss
-    for (const s of [-1, 1]) for (const i of [-0.3, 0.1]) line(g, i, 0, i + 0.18 + w * s * 2, s * 0.72, "#5a201c", 0.15);
-    disc(g, -0.08, 0, 0.52, "#7d2b27", "#1d0807", 0.09);
-    disc(g, 0.36, 0, 0.27, "#a8574a", "#1d0807", 0.07);
-    for (const s of [-1, 1]) {
-      poly(g, [[0.46, s * 0.14], [0.86, s * 0.42], [0.35, s * 0.27]], "#e3d6b4", "#1d0807", 0.04);
-      disc(g, 0.48, s * 0.08, 0.05, "#ffd23c");
-    }
-    for (let i = 0; i < 4; i++) disc(g, -0.38 + i * 0.17, Math.sin(i * 2.4) * 0.22, 0.09, "#b9786a");
-  }
-  g.restore();
+  window.SM.Units.draw(g, kind, x, y, angle, time, id, null);
 }
-
-function drawTroop(g, kind, x, y, angle, time, id, colour) {
-  g.save(); g.translate(x, y); g.rotate(angle); g.lineCap = "round";
-  const w = Math.sin(time * 10 + id) * 0.05;
-  g.fillStyle = "#0006"; g.beginPath(); g.ellipse(0.02, 0.08, 0.3, 0.2, 0, 0, TAU); g.fill();
-  if (kind === "conscript") { // shaven, shackled, expendable
-    poly(g, [[0.18, 0], [-0.12, -0.18 - w], [-0.2, 0], [-0.12, 0.18 - w]], "#6f675a", "#17140f", 0.05);
-    g.fillStyle = colour; g.fillRect(-0.08, -0.17, 0.1, 0.34);
-    disc(g, 0.05, 0, 0.09, "#cdbfa2", "#17140f", 0.03); line(g, 0, 0.14, 0.26, 0.14, "#9b958a", 0.04);
-  } else if (kind === "outrider") { // a rider low over a bike
-    disc(g, 0.26, 0, 0.12, "#111", "#a8a395", 0.04); disc(g, -0.26, 0, 0.12, "#111", "#a8a395", 0.04);
-    poly(g, [[0.3, -0.05], [0.3, 0.05], [-0.28, 0.1], [-0.28, -0.1]], "#5a4f3a", "#17140f", 0.04);
-    disc(g, -0.02, 0, 0.12, "#8c836f", "#17140f", 0.04); g.fillStyle = colour; g.fillRect(-0.3, -0.03, 0.14, 0.06);
-    line(g, -0.12, -0.04, -0.44, -0.04 + w, colour, 0.05);
-  } else if (kind === "zealot") { // robed, trailing a burning censer
-    poly(g, [[0.2, -0.1], [0.2, 0.1], [-0.3, 0.26 + w], [-0.3, -0.26 - w]], "#7a2a22", "#190a08", 0.05);
-    g.fillStyle = colour; g.fillRect(-0.12, -0.24, 0.07, 0.48);
-    disc(g, 0.06, 0, 0.11, "#d8c7a4", "#190a08", 0.03);
-    line(g, 0.1, 0.12, 0.38, 0.3 + w * 2, "#bdb6a4", 0.03); disc(g, 0.38, 0.3 + w * 2, 0.08 + Math.abs(w), "#ff9a2e");
-  } else if (kind === "legionary") { // plate and pauldrons
-    for (const s of [-1, 1]) disc(g, 0, s * 0.26, 0.14, colour, "#17140f", 0.05);
-    disc(g, -0.02, 0, 0.26, "#6a7077", "#17140f", 0.06);
-    disc(g, 0.04, 0, 0.12, "#a9adb2", "#17140f", 0.04); line(g, 0.1, 0, 0.18, 0, "#c34a32", 0.06);
-    line(g, 0.06, 0.17, 0.5, 0.17, "#2b2e32", 0.08);
-  } else { // walker: a siege engine on legs
-    for (const s of [-1, 1]) for (const i of [-0.28, 0.2]) line(g, i, s * 0.3, i + 0.22 * Math.sign(w + 1e-6) * s * 0.4, s * 0.68, "#2d2a26", 0.12);
-    poly(g, [[0.5, -0.24], [0.5, 0.24], [0.24, 0.46], [-0.46, 0.4], [-0.46, -0.4], [0.24, -0.46]], "#5d5a52", "#171512", 0.07);
-    g.fillStyle = colour; g.fillRect(-0.4, -0.12, 0.5, 0.24);
-    disc(g, -0.05, 0, 0.18, "#3c3a35", "#171512", 0.05);
-    line(g, 0.1, 0, 0.82, 0, "#2b2a27", 0.17); disc(g, 0.82, 0, 0.09, "#ff7a36");
-  }
-  g.restore();
+function drawTroop(g, kind, x, y, angle, time, id, colour, fit = false) {
+  window.SM.Units.draw(g, kind, x, y, angle, time, id, colour, fit);
 }
 
 function enemyPosition(lane, d) {
@@ -938,16 +874,11 @@ function frame(now) {
     const p = enemyPosition(lane, before ? before[3] + (d - before[3]) * alpha : d);
     if (from >= 0) drawTroop(g, kind, p.x, p.y, p.angle, time, id, seatColour(from));
     else drawEnemy(g, kind, p.x, p.y, p.angle, time, id);
-    if (flags & 1) disc(g, p.x, p.y, 0.3, "#6fd6e033", "#9ff2f8aa", 0.03);
-    if (flags & 2) disc(g, p.x + Math.sin(time * 20 + id) * 0.1, p.y - 0.18, 0.08, "#ff9a2e");
+    window.SM.Units.status(g, p.x, p.y, flags, time, id);
     const big = kind === "boss" || kind === "walker";
-    if (hp < 1 || big) bars.push([p.x, p.y, hp, big ? 1.6 : 0.64, big ? 0.75 : 0.4]);
+    if (hp < 1 || big) bars.push([p.x, p.y, hp, big]);
   }
-  for (const [x, y, hp, w, up] of bars) {
-    g.fillStyle = "#000a"; g.fillRect(x - w / 2, y - up, w, 0.09);
-    g.fillStyle = hp > 0.5 ? "#9ac25a" : hp > 0.25 ? "#e0b13c" : "#d0402a";
-    g.fillRect(x - w / 2, y - up, w * hp, 0.09);
-  }
+  for (const [x, y, hp, big] of bars) window.SM.Units.bar(g, x, y, hp, big);
 
   effects = effects.filter(f => now - f.start < f.ms);
   for (const f of effects) { g.save(); f.draw(g, Math.max(0, (now - f.start) / f.ms)); g.restore(); }

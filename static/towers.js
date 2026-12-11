@@ -13,7 +13,7 @@
 // [speed, power, range]; angle is where it aims, in radians.
 window.SM = window.SM || {};
 (() => {
-const { pixelLine, pixelPoly } = window.SM.Pixel;
+const { pixelLine, pixelPoly, blob, localFrame } = window.SM.Pixel;
 const Palette = window.SM.Palette, Sprites = window.SM.Sprites;
 const QUARTER = Math.PI / 4;
 
@@ -22,25 +22,9 @@ const ANIM = { pyre: [3, 7], obelisk: [4, 1.6], storm: [8, 3], tithe: [4, 1] };
 const AIMS = new Set(["sentry", "pyre", "mortar", "lance"]);
 
 // ---- small drawing kit; everything works on whole pixels of a 16 x 16 canvas ----
-function disc(g, cx, cy, r, colour, ring = false) { // pixels whose centre is within r of (cx, cy); ring leaves a 1 pixel band
-  g.fillStyle = colour;
-  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-    const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
-    if (ring ? d <= r && d > r - 1 : d <= r) g.fillRect(x, y, 1, 1);
-  }
-}
+const disc = blob;
 function dot(g, x, y, colour, w = 1, h = 1) { g.fillStyle = colour; g.fillRect(x, y, w, h); }
-
-// Head-local coordinates: u runs the way the head faces, v runs across it, both from the centre.
-function frameOf(angle) {
-  const a = Math.round(angle / QUARTER) * QUARTER, c = Math.cos(a), s = Math.sin(a);
-  const P = (u, v) => [8 + c * u - s * v, 8 + s * u + c * v];
-  return {
-    P,
-    bar(g, u0, u1, v, w, colour) { pixelPoly(g, [P(u0, v - w / 2), P(u1, v - w / 2), P(u1, v + w / 2), P(u0, v + w / 2)], colour); },
-    poly(g, pts, colour) { pixelPoly(g, pts.map(p => P(p[0], p[1])), colour); },
-  };
-}
+const frameOf = angle => localFrame(angle, 8, 8);
 
 function plate(g, C) {
   const oct = [[4, 1], [12, 1], [15, 4], [15, 12], [12, 15], [4, 15], [1, 12], [1, 4]];

@@ -91,5 +91,29 @@ function pixelPoly(g, pts, colour) {
   }
 }
 
-window.SM.Pixel = { PX, fitScale, blit, px, rect, frameRect, pixelLine, pixelDisc, pixelPoly };
+// A disc by pixel centres: every pixel whose centre is within r of (cx, cy), which may be a pixel
+// corner so that even-width discs are symmetrical. ring leaves just a one pixel band.
+function blob(g, cx, cy, r, colour, ring = false) {
+  g.fillStyle = colour;
+  for (let y = Math.floor(cy - r); y < Math.ceil(cy + r); y++) for (let x = Math.floor(cx - r); x < Math.ceil(cx + r); x++) {
+    const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+    if (ring ? d <= r && d > r - 1 : d <= r) g.fillRect(x, y, 1, 1);
+  }
+}
+
+// Drawing in a thing's own frame: u runs the way it faces, v runs across it, both from the point
+// (cx, cy) of the canvas. The facing snaps to the nearest of 8 directions so lines stay clean.
+function localFrame(angle, cx, cy) {
+  const a = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4), c = Math.cos(a), s = Math.sin(a);
+  const P = (u, v) => [cx + c * u - s * v, cy + s * u + c * v];
+  return {
+    P,
+    bar(g, u0, u1, v, w, colour) { pixelPoly(g, [P(u0, v - w / 2), P(u1, v - w / 2), P(u1, v + w / 2), P(u0, v + w / 2)], colour); },
+    poly(g, pts, colour) { pixelPoly(g, pts.map(p => P(p[0], p[1])), colour); },
+    line(g, u0, v0, u1, v1, colour) { const [x0, y0] = P(u0, v0), [x1, y1] = P(u1, v1); pixelLine(g, x0, y0, x1, y1, colour); },
+    blob(g, u, v, r, colour, ring) { const [x, y] = P(u, v); blob(g, x, y, r, colour, ring); },
+  };
+}
+
+window.SM.Pixel = { PX, fitScale, blit, px, rect, frameRect, pixelLine, pixelDisc, pixelPoly, blob, localFrame };
 })();

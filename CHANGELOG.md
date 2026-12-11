@@ -23,6 +23,13 @@
   and lance have eight facings drawn in code, so barrels stay clean pixel lines at every angle (the sentry grows a third barrel at
   speed + power 3, as before). The pyre flame, obelisk pulse, storm arms and tithe coins animate. Broken towers are dimmed, crossed out
   in red and smoking. Pictures are baked once per kind, owner, facing, frame and ranks. The armoury icons use the same art.
+- **Enemies and troops in pixels (step 4).** New `units.js`: all six enemies (cultist, skitter, brute, husk, choir, boss) and five
+  troops (conscript, outrider, zealot, legionary, walker) are drawn in code with four walk frames and eight facings, a dithered
+  shadow, and the owner's colour on troops. The boss and walker are 32 x 32, the rest one tile. Units are drawn at whole pixel
+  positions, so movement is crisp. Health bars are pixel boxes with a lit top row, and slowed (dithered cyan ring) and burning (flame)
+  marks are pixel art too. The troop icons in the armoury use the same art, shrunk to fit.
+- **Shared drawing kit.** `pixel.js` gains `blob` (a pixel disc) and `localFrame` (draw in a unit's own forward/sideways axes),
+  now also used by `towers.js`.
 - **Browser smoke test.** `tests/test_browser.py` starts the real server, enters a battle in headless Chromium and checks the buffer, the
   scale rules and the sprite loader. It skips itself when Playwright or a browser is not installed.
 

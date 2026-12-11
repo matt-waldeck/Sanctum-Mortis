@@ -207,6 +207,41 @@ class PixelRendererTest(unittest.TestCase):
         self.assertTrue(result["painted"])
         self.assertEqual(self.errors, [])
 
+    def test_unit_sprites(self):
+        page = self.open_battle(1000, 700)
+        result = page.evaluate("""() => {
+          const U = SM.Units, url = (k, o) => U.canvas(k, o).toDataURL(), all = [...U.enemies, ...U.troops];
+          const out = { sizes: {}, walk: {}, facings: {}, owner: {} };
+          for (const k of all) {
+            out.sizes[k] = U.canvas(k).width;
+            out.walk[k] = new Set([0, 1, 2, 3].map(i => url(k, { time: i / 6, owner: '#4fa3c7' }))).size;
+            out.facings[k] = new Set([0, 1, 2, 3].map(i => url(k, { angle: i * Math.PI / 2, owner: '#4fa3c7' }))).size;
+            out.owner[k] = url(k, { owner: '#4fa3c7' }) !== url(k, { owner: '#b4524a' });
+          }
+          out.stagger = url('cultist', { time: 0, id: 0 }) !== url('cultist', { time: 0, id: 1 });
+          const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.scale(16, 16);
+          for (const hp of [1, 0.6, 0.3, 0.05]) { U.bar(g, 2, 2, hp, false); U.bar(g, 5, 5, hp, true); }
+          for (const f of [0, 1, 2, 3]) U.status(g, 3, 3, f, 0.4, 7);
+          for (const k of all) { U.draw(g, k, 3, 3, 0.7, 1.1, 4, '#4fa3c7'); U.draw(g, k, 3, 3, 0, 0, 1, '#fff', true); }
+          out.painted = [...g.getImageData(0, 0, 128, 128).data].some(v => v > 0);
+          return out;
+        }""")
+        for kind in ["boss", "walker"]:
+            self.assertEqual(result["sizes"][kind], 32)
+        for kind in ["cultist", "skitter", "brute", "husk", "choir", "conscript", "outrider", "zealot", "legionary"]:
+            self.assertEqual(result["sizes"][kind], 16)
+        for kind, n in result["walk"].items():
+            self.assertGreaterEqual(n, 2, kind)        # the walk cycle changes the picture
+        for kind, n in result["facings"].items():
+            self.assertEqual(n, 4, kind)               # four different ways to face
+        for kind in ["conscript", "outrider", "zealot", "legionary", "walker"]:
+            self.assertTrue(result["owner"][kind], kind)      # troops wear their owner's colour
+        for kind in ["cultist", "skitter", "brute", "husk", "choir", "boss"]:
+            self.assertFalse(result["owner"][kind], kind)     # enemies do not
+        self.assertTrue(result["stagger"])             # neighbours do not step in unison
+        self.assertTrue(result["painted"])
+        self.assertEqual(self.errors, [])
+
 
 if __name__ == "__main__":
     unittest.main()

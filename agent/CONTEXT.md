@@ -421,6 +421,9 @@ connected.
   be written by hand (see `test_terrain_painter`).
 - **Towers.** `drawTower` in app.js is a one-line call to `SM.Towers.draw`; the art lives in `towers.js` (one painter per kind in
   `HEADS`, studs in `studs`). To change a tower, edit its painter and look at it with a sheet of all facings and frames.
+- **Units.** `drawEnemy` and `drawTroop` in app.js call `SM.Units.draw`; painters are in `units.js` (`PAINT`), health bars and the
+  slowed/burning marks are `SM.Units.bar` and `SM.Units.status`. A new enemy or troop kind needs a painter there (an unknown kind
+  falls back to the cultist), and a size in `BIG` if it is larger than one tile.
 
 - `app.js` remains one IIFE with no framework. `audio.js` is a separate IIFE exposed as `window.SanctumAudio`; the gameplay client sends semantic events to it and does not own playback details. Screens are `<section class="screen">` toggled by `show()`.
 - Settings: `#settings-dialog` is a centred modal window opened by the battle sidebar's Settings button (next to Leave Game) or, on every
