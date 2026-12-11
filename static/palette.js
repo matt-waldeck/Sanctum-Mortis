@@ -98,7 +98,14 @@ const LEGEND = checkLegend();
 
 // A resolved palette: glyph -> [r, g, b, 255], for one biome and one player colour.
 const variants = new Map();
-function variant(biome, ownerColour = "#d8a93c") {
+const DEFAULT_OWNER = "#d8a93c";
+function normalise(c) { // "#abc" -> "#aabbcc"; anything that is not a hex colour falls back to the default
+  if (typeof c !== "string") return DEFAULT_OWNER;
+  if (/^#[0-9a-f]{3}$/i.test(c)) return "#" + [...c.slice(1)].map(h => h + h).join("");
+  return /^#[0-9a-f]{6}$/i.test(c) ? c : DEFAULT_OWNER;
+}
+function variant(biome, ownerColour = DEFAULT_OWNER) {
+  ownerColour = normalise(ownerColour);
   const b = BIOME_RAMPS[biome] ? biome : "ash", key = `${b}|${ownerColour.toLowerCase()}`;
   let v = variants.get(key);
   if (v) return v;
@@ -113,7 +120,7 @@ function variant(biome, ownerColour = "#d8a93c") {
 }
 
 window.SM.Palette = {
-  FIXED_RAMPS, BIOME_SLOTS, BIOME_RAMPS, OWNER_GLYPHS, LEGEND, variant,
+  FIXED_RAMPS, BIOME_SLOTS, BIOME_RAMPS, OWNER_GLYPHS, LEGEND, variant, normalise,
   biomes: () => Object.keys(BIOME_RAMPS),
   has: glyph => LEGEND.has(glyph),
 };

@@ -719,64 +719,7 @@ function paintTerrain() {
 }
 
 function drawTower(g, kind, x, y, ranks, angle, colour, time, broken = false) {
-  if (!broken) return drawTowerBody(g, kind, x, y, ranks, angle, colour, time);
-  g.save(); g.globalAlpha = 0.45;
-  drawTowerBody(g, kind, x, y, ranks, angle, colour, time);
-  g.restore();
-  line(g, x - 0.3, y - 0.3, x + 0.3, y + 0.3, "#d0402a", 0.08); line(g, x + 0.3, y - 0.3, x - 0.3, y + 0.3, "#d0402a", 0.08);
-  for (let i = 0; i < 3; i++) { // smoke
-    const k = (time * 0.6 + i / 3) % 1;
-    disc(g, x + Math.sin(time * 2 + i * 2) * 0.1, y - 0.2 - k * 0.7, 0.07 + k * 0.1, `rgba(95,95,95,${0.6 * (1 - k)})`);
-  }
-}
-function drawTowerBody(g, kind, x, y, ranks, angle, colour, time) {
-  g.save(); g.translate(x, y); g.lineCap = "round";
-  poly(g, [[-0.28, -0.46], [0.28, -0.46], [0.46, -0.28], [0.46, 0.28], [0.28, 0.46], [-0.28, 0.46], [-0.46, 0.28], [-0.46, -0.28]],
-    "#2c2925", colour, 0.08);
-  if (kind === "sentry") {
-    g.rotate(angle);
-    for (const o of ranks[0] + ranks[1] >= 3 ? [-0.15, 0, 0.15] : [-0.09, 0.09]) line(g, 0.05, o, 0.47, o, "#c9c4b8", 0.08);
-    disc(g, 0, 0, 0.25, "#7b8087", "#17151a", 0.06);
-    g.fillStyle = colour; g.fillRect(-0.17, -0.07, 0.2, 0.14);
-  } else if (kind === "pyre") {
-    disc(g, 0, 0, 0.28, "#6d3b22", "#c29b52", 0.07);
-    const f = 1 + Math.sin(time * 11 + x * 3) * 0.12;
-    disc(g, 0, 0, 0.18 * f, "#e2621f"); disc(g, 0, 0, 0.09 * f, "#ffd166");
-    g.rotate(angle); line(g, 0.24, 0, 0.45, 0, "#c29b52", 0.12);
-  } else if (kind === "mortar") {
-    disc(g, 0, 0, 0.3, "#4f5740", "#17151a", 0.06);
-    g.rotate(angle);
-    line(g, -0.1, 0, 0.34, 0, "#8d9575", 0.3); disc(g, 0.34, 0, 0.12, "#111", "#c9c4b8", 0.05);
-  } else if (kind === "lance") {
-    g.rotate(angle);
-    poly(g, [[-0.3, -0.22], [0.12, -0.12], [0.12, 0.12], [-0.3, 0.22]], "#87631f", "#17151a", 0.05);
-    line(g, 0, 0, 0.5, 0, "#e9d9a8", 0.1);
-    for (const o of [0.18, 0.3]) line(g, o, -0.11, o, 0.11, "#c29b52", 0.05);
-    disc(g, -0.08, 0, 0.09, "#fff1b8");
-  } else if (kind === "obelisk") {
-    const p = (Math.sin(time * 2.5 + x) + 1) / 2;
-    disc(g, 0, 0, 0.3 + p * 0.07, null, "#7fd8d477", 0.04);
-    poly(g, [[0, -0.42], [0.18, 0], [0, 0.42], [-0.18, 0]], "#15262b", "#7fd8d4", 0.06);
-    disc(g, 0, 0, 0.07, "#c8fffb");
-  } else if (kind === "storm") {
-    disc(g, 0, 0, 0.3, "#32304a", "#c29b52", 0.06);
-    for (let i = 0; i < 3; i++) {
-      const a = i / 3 * TAU + time * 0.8;
-      line(g, 0, 0, Math.cos(a) * 0.36, Math.sin(a) * 0.36, "#9a8fd0", 0.07);
-      disc(g, Math.cos(a) * 0.36, Math.sin(a) * 0.36, 0.07, "#d9d2ff");
-    }
-    disc(g, 0, 0, 0.12, "#eeeaff");
-  } else if (kind === "tithe") {
-    const p = (Math.sin(time * 1.6 + x * 2 + y) + 1) / 2;
-    poly(g, [[-0.26, 0.3], [-0.2, 0.12], [0.2, 0.12], [0.26, 0.3]], "#4a3d22", "#17151a", 0.05); // plinth
-    disc(g, 0, 0.0, 0.2, "#a98225", "#17151a", 0.05); // offering bowl
-    disc(g, 0, -0.03, 0.12 + p * 0.03, "#e8c45a");
-    for (const o of [-0.07, 0.06]) disc(g, o, -0.16 - p * 0.04, 0.04, "#fff0b0"); // rising coins
-  }
-  g.restore();
-  for (let i = 0; i < ranks[1]; i++) disc(g, x - 0.34 + i * 0.14, y + 0.38, 0.06, "#ffd27a", "#201a10", 0.025); // power studs, gold
-  for (let i = 0; i < ranks[0]; i++) disc(g, x + 0.34 - i * 0.14, y + 0.38, 0.06, "#7fd8d4", "#102022", 0.025); // speed studs, cyan
-  for (let i = 0; i < (ranks[2] || 0); i++) disc(g, x - 0.14 + i * 0.14, y + 0.46, 0.055, "#b6e06a", "#18220c", 0.025); // range studs, green
+  window.SM.Towers.draw(g, kind, x, y, ranks, angle, colour, time, broken, (map && map.biome) || "ash");
 }
 
 function drawEnemy(g, kind, x, y, angle, time, id) {

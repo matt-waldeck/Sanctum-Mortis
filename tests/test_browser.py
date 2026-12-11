@@ -176,6 +176,37 @@ class PixelRendererTest(unittest.TestCase):
         self.assertEqual(result["unknownTile"], 160)      # an unknown tile character is just ground
         self.assertEqual(self.errors, [])
 
+    def test_tower_sprites(self):
+        page = self.open_battle(1000, 700)
+        result = page.evaluate("""() => {
+          const T = SM.Towers, url = (k, o) => T.canvas(k, o).toDataURL(), turn = i => i * Math.PI / 4;
+          const out = { kinds: T.kinds, size: [T.canvas('sentry').width, T.canvas('sentry').height], facings: {}, frames: {} };
+          for (const k of ['sentry', 'pyre', 'mortar', 'lance']) out.facings[k] = new Set([...Array(8).keys()].map(i => url(k, { angle: turn(i) }))).size;
+          for (const k of ['pyre', 'obelisk', 'storm', 'tithe']) out.frames[k] = new Set([...Array(8).keys()].map(i => url(k, { time: i * 0.5 }))).size;
+          out.fixedFacing = new Set([...Array(8).keys()].map(i => url('obelisk', { angle: turn(i) }))).size;
+          out.ranks = url('lance', { ranks: [0, 0, 0] }) !== url('lance', { ranks: [1, 0, 0] }) && url('lance', { ranks: [0, 1, 0] }) !== url('lance', { ranks: [0, 0, 1] });
+          out.owner = url('sentry', { owner: '#4fa3c7' }) !== url('sentry', { owner: '#b4524a' });
+          out.threeBarrels = url('sentry', { ranks: [1, 2, 0] }) !== url('sentry', { ranks: [1, 1, 0] });
+          out.shortColour = url('sentry', { owner: '#fff' }).length > 100;
+          const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.scale(64, 64);
+          for (const k of T.kinds) { T.draw(g, k, 0.5, 0.5, [1, 2, 3], 0, '#4fa3c7', 1.2, false); T.draw(g, k, 0.5, 0.5, [0, 0, 0], 0, '#4fa3c7', 1.2, true); }
+          out.painted = [...g.getImageData(0, 0, 64, 64).data].some(v => v > 0);
+          return out;
+        }""")
+        self.assertEqual(result["kinds"], ["sentry", "pyre", "mortar", "lance", "obelisk", "storm", "tithe"])
+        self.assertEqual(result["size"], [16, 16])
+        for kind, n in result["facings"].items():
+            self.assertEqual(n, 8, kind)               # an aiming tower has eight different facings
+        for kind, n in result["frames"].items():
+            self.assertGreater(n, 1, kind)             # an animated tower really changes over time
+        self.assertEqual(result["fixedFacing"], 1)     # one that does not aim ignores the angle
+        self.assertTrue(result["ranks"])
+        self.assertTrue(result["owner"])
+        self.assertTrue(result["threeBarrels"])
+        self.assertTrue(result["shortColour"])
+        self.assertTrue(result["painted"])
+        self.assertEqual(self.errors, [])
+
 
 if __name__ == "__main__":
     unittest.main()

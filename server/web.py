@@ -21,6 +21,7 @@ FILES = {  # fixed whitelist: no user input ever reaches the filesystem
     "/palette.js": ("palette.js", "text/javascript; charset=utf-8"),
     "/sprites.js": ("sprites.js", "text/javascript; charset=utf-8"),
     "/terrain.js": ("terrain.js", "text/javascript; charset=utf-8"),
+    "/towers.js": ("towers.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
 # Explicit asset paths keep static serving on a fixed whitelist, never user-built paths.
@@ -136,7 +137,7 @@ class Server:
         for url in ("/", "/index.html"):
             page, ctype = self.files[url]
             page = page.replace(b"__VERSION__", __version__.encode())
-            for script in (b"app.js", b"audio.js", b"pixel.js", b"palette.js", b"sprites.js", b"terrain.js"):
+            for script in (b"app.js", b"audio.js", b"pixel.js", b"palette.js", b"sprites.js", b"terrain.js", b"towers.js"):
                 page = page.replace(b'src="' + script + b'"', b'src="' + script + f'?v={digest}"'.encode())
             page = page.replace(b'href="style.css"', f'href="style.css?v={digest}"'.encode())
             self.files[url] = (page, ctype)

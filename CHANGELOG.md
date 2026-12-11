@@ -18,6 +18,11 @@
   plating in the factory biome. The server does not send water or bridges yet, but the painter renders them from any map, which is how
   they are tested. Props come from per-biome lists (`OBSTACLES`), so desert (dunes, spires) and factory (machine stacks, pipes) already
   have their own. Claims are tinted with a dither instead of alpha. Painting a large map takes about 80 ms, once per battle.
+- **Towers in pixels (step 3).** New `towers.js`: each of the seven towers is one 16 x 16 picture, an octagonal plate with an
+  owner-colour rim, the tower's head, and upgrade studs (gold power, cyan speed, green range, up to three each). Sentry, pyre, mortar
+  and lance have eight facings drawn in code, so barrels stay clean pixel lines at every angle (the sentry grows a third barrel at
+  speed + power 3, as before). The pyre flame, obelisk pulse, storm arms and tithe coins animate. Broken towers are dimmed, crossed out
+  in red and smoking. Pictures are baked once per kind, owner, facing, frame and ranks. The armoury icons use the same art.
 - **Browser smoke test.** `tests/test_browser.py` starts the real server, enters a battle in headless Chromium and checks the buffer, the
   scale rules and the sprite loader. It skips itself when Playwright or a browser is not installed.
 

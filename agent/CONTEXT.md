@@ -419,6 +419,8 @@ connected.
   how a biome looks, edit its ramps in `palette.js`; to give it different obstacles or a different bridge, add a row to `OBSTACLES` or
   `DECKS` in `terrain.js`. The painter needs only `w`, `h`, `tiles`, `seed`, `biome` and the lane or citadel fields, so test maps can
   be written by hand (see `test_terrain_painter`).
+- **Towers.** `drawTower` in app.js is a one-line call to `SM.Towers.draw`; the art lives in `towers.js` (one painter per kind in
+  `HEADS`, studs in `studs`). To change a tower, edit its painter and look at it with a sheet of all facings and frames.
 
 - `app.js` remains one IIFE with no framework. `audio.js` is a separate IIFE exposed as `window.SanctumAudio`; the gameplay client sends semantic events to it and does not own playback details. Screens are `<section class="screen">` toggled by `show()`.
 - Settings: `#settings-dialog` is a centred modal window opened by the battle sidebar's Settings button (next to Leave Game) or, on every
