@@ -41,6 +41,7 @@ sanctum-mortis/
 │   ├── terrain.js
 │   ├── towers.js
 │   ├── units.js
+│   ├── effects.js
 │   └── audio/             (22 original WAV assets)
 └── tests/
     ├── __init__.py
@@ -111,6 +112,7 @@ All but the login screen were captured before the rename; none of them show the 
 | `terrain.js` | yes | Terrain painter. | `SM.Terrain.render(map, {seatColour, citadelColour})` returns `{base, water, deck}` pictures at 16 px per tile (water is 3 frames or null, deck is null when there are no bridges); `drawCitadel(g, tx, ty, colour, biome)` and `drawGate`. Tile characters `.` `#` `x` `*` `~` `=`. Per-biome props in `OBSTACLES`, bridge styles in `DECKS`. Pure functions of the map and its seed. |
 | `towers.js` | yes | Tower art. | `SM.Towers.draw(g, kind, x, y, ranks, angle, owner, time, broken, biome)` (x, y in tile units, ranks `[speed, power, range]`), `canvas(kind, opts)`, `kinds`. One painter per kind in `HEADS`; `ANIM` gives frames and speed; aiming kinds are in `AIMS`. Baked and cached per kind, owner, facing, barrels, frame, ranks and biome. |
 | `units.js` | yes | Enemy and troop art. | `SM.Units.draw(g, kind, x, y, angle, time, id, owner, fit)`, `bar(g, x, y, hp, big)`, `status(g, x, y, flags, time, id)`, `canvas`, lists `enemies` and `troops`. One painter per kind in `PAINT`; `BIG` kinds are 32 px, the rest 16. Baked per kind, owner, facing and walk frame. |
+| `effects.js` | yes | Effects, overlays and the in-world bitmap font. | One function per effect, all in tile units and all in solid palette pixels: `shot`, `beam`, `flame`, `lob`, `chain`, `boom`, `mark`, `die`, `pulse`, `fall`, `hit`, `flash`; overlays `range`, `ringAt`, `line`, `drawClaims`, `citadelLabel`; text `text`, `textPx`, `textWidth`, `GLYPHS` (3 x 5, capitals). Effects take `k` from 0 to 1 and fade by dithering. |
 | `audio/*.wav` | yes | Original local audio assets. | Two looping music beds, victory/defeat cues and 18 UI/gameplay effects. Filenames are served via `AUDIO_ASSETS` in `server/web.py`. |
 
 ## `tests/` (standard library `unittest`)
@@ -121,7 +123,7 @@ All but the login screen were captured before the rename; none of them show the 
 | `test_game.py` | no | 65 tests: map determinism and lane integrity over 500 seeds, PvP map validity; build rules; repair pricing and every curse (`CurseTests`); player colours; ownership and leaving; gifting; orbital strike; defeat; scaling and the small-game income bonus; PvP troops, falls and wins; `RegressionTests` for each bug that was found and fixed. |
 | `test_fuzz.py` | no | 5 seeded tests, about 11 s: random co-op, endless and PvP games, and 8,000 hostile or random protocol messages through the lobby. They check rules rather than outcomes: no crash; no negative or non-finite requisition; no tower on the road, on a rival's ground or on another tower; a refused action changes nothing; gifts conserve money; every snapshot is strict JSON; the server only sends message types `app.js` knows. A failure names the mode, seed and step; `play_randomly(mode, seed)` replays it. One test plants damage to prove the checker can fail. |
 | `test_net.py` | no | 15 tests against a real server on a local port, with a minimal WebSocket client: static files and path traversal; name rules; shared host options, private-room passwords, solo rooms and colour choice; shared battle, rejoin and new map; joining a finished battle; hostile input; ping. |
-| `test_browser.py` | no | 7 tests in headless Chromium against a real server: buffer and canvas sizes, scale following the window, whole-number scale on a sharp screen, sprite loader (player colour, 8 facings, animation frames, biome palettes), terrain painter (water frames, bridges, determinism, unknown tiles), tower sprites (facings, animation, ranks, owner colour, broken state), unit sprites (sizes, walk frames, facings, owner colour, bars, status marks). Skipped when Playwright or a browser is missing; `SANCTUM_SHOTS=<dir>` saves screenshots. |
+| `test_browser.py` | no | 8 tests in headless Chromium against a real server: buffer and canvas sizes, scale following the window, whole-number scale on a sharp screen, sprite loader (player colour, 8 facings, animation frames, biome palettes), terrain painter (water frames, bridges, determinism, unknown tiles), tower sprites (facings, animation, ranks, owner colour, broken state), unit sprites (sizes, walk frames, facings, owner colour, bars, status marks), effects (every effect draws, only solid pixels, the bitmap font). Skipped when Playwright or a browser is missing; `SANCTUM_SHOTS=<dir>` saves screenshots. |
 | `bot.py` | no | Computer player used by tests and balancing: `play(seed, players, strikes, build, dt)`, `best_tile()`, `BUILD_ORDER`. |
 | `balance.py` | no | `python -m tests.balance`: veteran win rates for 1, 2, 4 and 6 players. |
 

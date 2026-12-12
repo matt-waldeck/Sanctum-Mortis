@@ -692,28 +692,6 @@ function resize() {
 }
 new ResizeObserver(resize).observe($("field"));
 
-function seeded(seed) { // mulberry32, so scenery looks the same for everyone
-  return () => {
-    seed = (seed + 0x6D2B79F5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-function poly(g, pts, fill, stroke, width) {
-  g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
-  if (fill) { g.fillStyle = fill; g.fill(); }
-  if (stroke) { g.strokeStyle = stroke; g.lineWidth = width; g.stroke(); }
-}
-function disc(g, x, y, r, fill, stroke, width) {
-  g.beginPath(); g.arc(x, y, r, 0, TAU);
-  if (fill) { g.fillStyle = fill; g.fill(); }
-  if (stroke) { g.strokeStyle = stroke; g.lineWidth = width; g.stroke(); }
-}
-function line(g, x1, y1, x2, y2, colour, width) {
-  g.strokeStyle = colour; g.lineWidth = width; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
-}
-
 function paintTerrain() {
   terrain = window.SM.Terrain.render(map, { seatColour });
 }
@@ -736,98 +714,48 @@ function enemyPosition(lane, d) {
 }
 
 function addEffect(ev, now) {
-  const [type] = ev;
+  const [type] = ev, FX = window.SM.Effects;
   const add = (ms, draw) => effects.push({ start: now, ms, draw });
   const origin = id => { const t = towerById(id); return t && { x: t[2] + 0.5, y: t[3] + 0.5 }; };
   if (type === "shot" || type === "beam" || type === "flame" || type === "lob" || type === "chain") {
     const o = origin(ev[1]); if (!o) return;
-    if (type === "shot") add(90, g => {
-      const [, , x, y] = ev;
-      line(g, o.x + (x - o.x) * 0.35, o.y + (y - o.y) * 0.35, x, y, "#ffe9a0", 0.05);
-      disc(g, x, y, 0.08, "#fff6d0");
-    });
-    if (type === "beam") add(260, (g, k) => {
-      g.globalAlpha = 1 - k;
-      line(g, o.x, o.y, ev[2], ev[3], "#ffb52e", 0.2); line(g, o.x, o.y, ev[2], ev[3], "#fffbe6", 0.07);
-      disc(g, ev[2], ev[3], 0.22, "#ffe08a");
-    });
-    if (type === "flame") add(300, (g, k) => {
-      for (let i = 0; i < 12; i++) {
-        const f = (i / 12 + k) % 1, j = Math.sin(i * 7.3) * 0.5 * f;
-        g.globalAlpha = (1 - k) * 0.85;
-        disc(g, o.x + (ev[2] - o.x) * f - (ev[3] - o.y) * j * 0.4, o.y + (ev[3] - o.y) * f + (ev[2] - o.x) * j * 0.4,
-          0.07 + f * 0.2, f > 0.6 ? "#d9481c" : "#ffb02e");
-      }
-    });
-    if (type === "lob") add(ev[4] * 1000, (g, k) => {
-      const x = o.x + (ev[2] - o.x) * k, y = o.y + (ev[3] - o.y) * k, h = Math.sin(k * Math.PI);
-      g.globalAlpha = 0.4; disc(g, x, y, 0.1, "#000");
-      g.globalAlpha = 1; disc(g, x, y - h * 1.4, 0.11 + h * 0.07, "#d6d0bd", "#222", 0.04);
-    });
-    if (type === "chain") add(180, (g, k) => {
-      g.globalAlpha = 1 - k;
-      let from = [o.x, o.y];
-      for (const to of ev[2]) {
-        g.strokeStyle = "#cfc6ff"; g.lineWidth = 0.07; g.beginPath(); g.moveTo(...from);
-        for (let i = 1; i < 5; i++) g.lineTo(from[0] + (to[0] - from[0]) * i / 5 + (Math.random() - 0.5) * 0.3,
-          from[1] + (to[1] - from[1]) * i / 5 + (Math.random() - 0.5) * 0.3);
-        g.lineTo(...to); g.stroke(); from = to;
-      }
-    });
+    if (type === "shot") add(90, g => FX.shot(g, o.x, o.y, ev[2], ev[3]));
+    if (type === "beam") add(260, (g, k) => FX.beam(g, o.x, o.y, ev[2], ev[3], k));
+    if (type === "flame") add(300, (g, k) => FX.flame(g, o.x, o.y, ev[2], ev[3], k));
+    if (type === "lob") add(ev[4] * 1000, (g, k) => FX.lob(g, o.x, o.y, ev[2], ev[3], k));
+    if (type === "chain") add(180, (g, k) => FX.chain(g, o.x, o.y, ev[2], k));
   } else if (type === "boom") {
     const [, x, y, r, kind] = ev, big = kind === "strike";
-    add(big ? 800 : 400, (g, k) => {
-      g.globalAlpha = 1 - k;
-      disc(g, x, y, r * (0.35 + 0.65 * k), big ? "#ffd98a" : "#e8772b");
-      disc(g, x, y, r * (0.5 + 0.7 * k), null, "#fff2c4", 0.1);
-      if (big) { g.fillStyle = "#fff8e0"; g.fillRect(x - 0.3 * (1 - k), 0, 0.6 * (1 - k), y); }
-    });
+    add(big ? 800 : 400, (g, k) => FX.boom(g, x, y, r, big, k));
   } else if (type === "mark") {
     const [, x, y, r, delay] = ev;
-    add(delay * 1000, (g, k) => {
-      disc(g, x, y, r, null, "#ff4a32", 0.08);
-      disc(g, x, y, r * (1 - k), null, "#ff4a32", 0.05);
-      line(g, x - r, y, x + r, y, "#ff4a3299", 0.04); line(g, x, y - r, x, y + r, "#ff4a3299", 0.04);
-    });
+    add(delay * 1000, (g, k) => FX.mark(g, x, y, r, k));
   } else if (type === "die") {
-    const [, x, y, kind] = ev, big = kind === "boss" ? 2.4 : kind === "husk" || kind === "brute" ? 1.4 : 1;
-    add(700, (g, k) => {
-      g.globalAlpha = (1 - k) * 0.8;
-      const colour = kind === "skitter" ? "#8c4ba8" : kind === "choir" ? "#7d9a34" : kind === "husk" ? "#8a8f86" : "#8e1f18";
-      for (let i = 0; i < 7; i++) disc(g, x + Math.cos(i * 2.4) * k * 0.5 * big, y + Math.sin(i * 2.4) * k * 0.5 * big, 0.09 * big, colour);
-    });
+    const [, x, y, kind] = ev;
+    add(700, (g, k) => FX.die(g, x, y, kind, k));
   } else if (type === "leak") {
     flash = now;
   } else if (type === "broke") {
     const [, id, x, y, owner] = ev, t = towerById(id);
-    add(900, (g, k) => { g.globalAlpha = 1 - k; disc(g, x + 0.5, y + 0.5, 0.3 + k * 0.9, null, "#d0402a", 0.07); });
+    add(900, (g, k) => FX.pulse(g, x + 0.5, y + 0.5, 0.3, 1.2, k, "I"));
     if (!isPvp() || owner === myName)
       addChat(null, `${owner === myName ? "Your" : owner + "'s"} ${t ? content.towers[t[1]].name : "tower"} has broken down.`);
   } else if (type === "fixed") {
     const t = towerById(ev[1]);
-    if (t) add(700, (g, k) => { g.globalAlpha = 1 - k; disc(g, t[2] + 0.5, t[3] + 0.5, 0.3 + k * 0.8, null, "#9ac25a", 0.07); });
+    if (t) add(700, (g, k) => FX.pulse(g, t[2] + 0.5, t[3] + 0.5, 0.3, 1.1, k, "V"));
   } else if (type === "hit" && map.citadels) { // a troop or a leaked enemy reaches a citadel
     const [, i, dmg] = ev, c = map.citadels[i];
-    add(900, (g, k) => {
-      g.globalAlpha = 1 - k;
-      disc(g, c[0] + 0.5, c[1] + 0.5, 1.2 + k * 1.4, null, "#ff4a32", 0.12);
-      g.fillStyle = "#ffd8c0"; g.font = "bold 0.75px system-ui, sans-serif"; g.textAlign = "center";
-      g.fillText(`-${dmg}`, c[0] + 0.5, c[1] - 1.5 - k);
-    });
+    add(900, (g, k) => FX.hit(g, c[0] + 0.5, c[1] + 0.5, dmg, k));
     if (i === meIndex()) flash = now;
   } else if (type === "fall" && map.citadels) {
     const c = map.citadels[ev[1]];
-    add(1400, (g, k) => {
-      g.globalAlpha = 1 - k;
-      disc(g, c[0] + 0.5, c[1] + 0.5, 0.6 + k * 3.2, "#ffb04a"); disc(g, c[0] + 0.5, c[1] + 0.5, 0.4 + k * 2.4, null, "#fff2c4", 0.15);
-    });
+    add(1400, (g, k) => FX.fall(g, c[0] + 0.5, c[1] + 0.5, k));
     addChat(null, `${snap.players[ev[1]].name}'s citadel has fallen!`);
   }
 }
 
 function rangeCircle(g, x, y, r, min, good) {
-  disc(g, x, y, r, good ? "#e4dac41a" : "#d0402a22", good ? "#e4dac4aa" : "#d0402a", 0.04);
-  if (min) disc(g, x, y, min, null, "#d0402a99", 0.04);
+  window.SM.Effects.range(g, x, y, r, min, good);
 }
 
 function drawLiveCitadel(g, cx, cy, i, time) {
@@ -837,11 +765,7 @@ function drawLiveCitadel(g, cx, cy, i, time) {
   window.SM.Terrain.drawCitadel(g, cx, cy, colour, map.biome);
   g.restore();
   if (!q) return;
-  const above = cy >= 3, ty = above ? cy - 1.62 : cy + 2.2, frac = Math.max(0, q.hp) / content.pvpHealth;
-  g.fillStyle = "#000a"; g.fillRect(cx - 0.8, ty, 2.6, 0.2);
-  g.fillStyle = frac > 0.5 ? "#9ac25a" : frac > 0.25 ? "#e0b13c" : "#d0402a"; g.fillRect(cx - 0.8, ty, 2.6 * frac, 0.2);
-  g.fillStyle = q.alive ? colour : "#8a8a8a"; g.font = "bold 0.62px system-ui, sans-serif"; g.textAlign = "center";
-  g.fillText(q.alive ? q.name : `${q.name} (fallen)`, cx + 0.5, above ? ty - 0.12 : ty + 0.78);
+  window.SM.Effects.citadelLabel(g, cx, cy, Math.max(0, q.hp) / content.pvpHealth, q.name, colour, q.alive);
 }
 
 function frame(now) {
@@ -853,12 +777,10 @@ function frame(now) {
   if (terrain.water) g.drawImage(terrain.water[Math.floor(time * 2.5) % terrain.water.length], 0, 0);
   if (terrain.deck) g.drawImage(terrain.deck, 0, 0);
   g.setTransform(PX, 0, 0, PX, 0, 0);
-  g.lineCap = "round";
 
   const selected = selectedId !== null && towerById(selectedId);
   if (isPvp() && buildKind) { // show whose ground this is while placing
-    g.fillStyle = seatColour(meIndex()) + "30";
-    map.claims.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === String(meIndex())) g.fillRect(x, y, 1, 1); });
+    window.SM.Effects.drawClaims(g, map, meIndex(), seatColour(meIndex()));
   }
   if (selected) {
     const [, kind, x, y, sp, pw, , , , , rc] = selected, s = towerStats(kind, sp, pw, rc);
@@ -884,14 +806,15 @@ function frame(now) {
   for (const f of effects) { g.save(); f.draw(g, Math.max(0, (now - f.start) / f.ms)); g.restore(); }
 
   if (hover && striking) {
-    disc(g, hover.x, hover.y, content.strikeRadius, "#ff4a3222", "#ff4a32", 0.07);
+    window.SM.Effects.range(g, hover.x, hover.y, content.strikeRadius, 0, false);
   } else if (hover && troopKind && tab === "troops") { // aim at a rival's citadel
     const i = citadelAt(hover), q = i >= 0 && snap.players[i];
     if (q && i !== meIndex()) {
       const [cx, cy] = map.citadels[i], ok = q.alive && me().req >= content.troops[troopKind].cost;
-      disc(g, cx + 0.5, cy + 0.5, 2.1, ok ? "#ff4a3222" : "#80808022", ok ? "#ff4a32" : "#8a8a8a", 0.08);
-      line(g, cx - 1.9, cy + 0.5, cx + 2.9, cy + 0.5, ok ? "#ff4a3299" : "#8a8a8a88", 0.04);
-      line(g, cx + 0.5, cy - 1.9, cx + 0.5, cy + 2.9, ok ? "#ff4a3299" : "#8a8a8a88", 0.04);
+      const FX = window.SM.Effects, glyph = ok ? "I" : "w";
+      FX.ringAt(g, cx + 0.5, cy + 0.5, 2.1, glyph);
+      FX.line(g, cx - 1.9, cy + 0.5, cx + 2.9, cy + 0.5, glyph, 2);
+      FX.line(g, cx + 0.5, cy - 1.9, cx + 0.5, cy + 2.9, glyph, 2);
     }
   } else if (hover && buildKind) {
     const x = Math.floor(hover.x), y = Math.floor(hover.y), c = map.tiles[y]?.[x];
@@ -899,16 +822,13 @@ function frame(now) {
     const ok = (c === "." || c === "*") && !snap.towers.some(t => t[2] === x && t[3] === y) && p && p.req >= d.cost
       && (!isPvp() || (p.alive && map.claims[y][x] === String(meIndex())));
     if (s.range) rangeCircle(g, x + 0.5, y + 0.5, s.range * (c === "*" ? content.relicBonus : 1), s.min_range, ok);
-    else disc(g, x + 0.5, y + 0.5, 0.5, ok ? "#e4dac41a" : "#d0402a22", ok ? "#e4dac4aa" : "#d0402a", 0.04);
+    else window.SM.Effects.ringAt(g, x + 0.5, y + 0.5, 0.5, ok ? "N" : "I");
     g.globalAlpha = ok ? 0.8 : 0.35;
     drawTower(g, buildKind, x + 0.5, y + 0.5, [0, 0], -Math.PI / 2, p ? colourOf(myName) : "#fff", time);
     g.globalAlpha = 1;
   }
 
-  if (now - flash < 400) {
-    g.strokeStyle = `rgba(210,40,25,${1 - (now - flash) / 400})`; g.lineWidth = 0.9;
-    g.strokeRect(0, 0, map.w, map.h);
-  }
+  if (now - flash < 400) window.SM.Effects.flash(g, buf.width, buf.height, (now - flash) / 400);
   blit(canvas, buf, scale);
 }
 requestAnimationFrame(frame);

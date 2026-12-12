@@ -242,6 +242,46 @@ class PixelRendererTest(unittest.TestCase):
         self.assertTrue(result["painted"])
         self.assertEqual(self.errors, [])
 
+    def test_effects(self):
+        page = self.open_battle(1000, 700)
+        result = page.evaluate("""() => {
+          const FX = SM.Effects, out = { partial: [], blank: [] };
+          const run = (name, fn) => {   // paint on a clear canvas: something must appear, and every pixel must be fully opaque
+            const c = document.createElement('canvas'); c.width = 160; c.height = 112; const g = c.getContext('2d'); g.scale(16, 16);
+            for (const k of [0.05, 0.4, 0.9]) fn(g, k);
+            const d = g.getImageData(0, 0, 160, 112).data; let lit = 0;
+            for (let i = 3; i < d.length; i += 4) { if (d[i] > 0) lit++; if (d[i] > 0 && d[i] < 255) { out.partial.push(name); break; } }
+            if (!lit) out.blank.push(name);
+          };
+          run('shot', (g, k) => FX.shot(g, 1, 2, 5, 2));
+          run('beam', (g, k) => FX.beam(g, 1, 2, 6, 2.5, k));
+          run('flame', (g, k) => FX.flame(g, 1, 2, 4.5, 2.3, k));
+          run('lob', (g, k) => FX.lob(g, 1, 3, 6, 3, k));
+          run('chain', (g, k) => FX.chain(g, 1, 1, [[3, 2.5], [5, 1.5]], k));
+          run('boom', (g, k) => FX.boom(g, 4, 3, 1.5, false, k));
+          run('strike', (g, k) => FX.boom(g, 4, 3, 1.5, true, k));
+          run('mark', (g, k) => FX.mark(g, 4, 3, 1.5, k));
+          run('die', (g, k) => FX.die(g, 4, 3, 'boss', k));
+          run('pulse', (g, k) => FX.pulse(g, 4, 3, 0.3, 1.2, k, 'I'));
+          run('fall', (g, k) => FX.fall(g, 4, 3, k));
+          run('hit', (g, k) => FX.hit(g, 4, 4, 12, k));
+          run('range', (g, k) => FX.range(g, 4, 3, 2.5, 1, true));
+          run('text', (g, k) => FX.text(g, 'Hello, (World)!', 4, 3, '#e4dac4'));
+          out.width = [FX.textWidth('AB'), FX.textWidth('')];
+          out.letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'].every(ch => FX.GLYPHS[ch] && FX.GLYPHS[ch].length === 15);
+          const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d');
+          FX.textPx(g, 'a', 8, 8, '#fff'); const a = g.getImageData(0, 0, 32, 32).data;
+          g.clearRect(0, 0, 32, 32); FX.textPx(g, 'A', 8, 8, '#fff'); const b = g.getImageData(0, 0, 32, 32).data;
+          out.caseless = a.every((v, i) => v === b[i]);
+          return out;
+        }""")
+        self.assertEqual(result["partial"], [])    # no alpha blending: effects are made of solid pixels
+        self.assertEqual(result["blank"], [])      # and every one of them draws something
+        self.assertEqual(result["width"], [7, -1])
+        self.assertTrue(result["letters"])
+        self.assertTrue(result["caseless"])
+        self.assertEqual(self.errors, [])
+
 
 if __name__ == "__main__":
     unittest.main()

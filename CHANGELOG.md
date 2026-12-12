@@ -28,6 +28,14 @@
   shadow, and the owner's colour on troops. The boss and walker are 32 x 32, the rest one tile. Units are drawn at whole pixel
   positions, so movement is crisp. Health bars are pixel boxes with a lit top row, and slowed (dithered cyan ring) and burning (flame)
   marks are pixel art too. The troop icons in the armoury use the same art, shrunk to fit.
+- **Effects in pixels (step 5).** New `effects.js`: tracer shots, the lance beam, pyre flames, mortar shells (with a shadow that runs along
+  the ground), storm lightning, explosions that burn from white to ember to ash, the orbital strike column and its closing warning circle,
+  death sparks, breakdown and repair rings, citadel hits and falls, and the red frame when an enemy gets through. Nothing is alpha-blended
+  any more: effects fade by dithering and shrinking, and every pixel is solid. Range and blast circles are a one pixel ring over a light
+  dither, cached per size. The ground you can build on in PvP is tinted with a dither layer.
+- **Bitmap font for in-world labels.** `effects.js` carries a 3 x 5 pixel font (capitals, digits and a little punctuation) with an ink
+  outline. Citadel names, "(fallen)" and the floating damage numbers use it, so they are crisp at every scale and need no font file.
+  Citadel health bars are pixel boxes like the unit ones. The old vector helpers `disc`, `line`, `poly` and `seeded` are gone from `app.js`.
 - **Shared drawing kit.** `pixel.js` gains `blob` (a pixel disc) and `localFrame` (draw in a unit's own forward/sideways axes),
   now also used by `towers.js`.
 - **Browser smoke test.** `tests/test_browser.py` starts the real server, enters a battle in headless Chromium and checks the buffer, the
