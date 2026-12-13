@@ -36,6 +36,12 @@
 - **Bitmap font for in-world labels.** `effects.js` carries a 3 x 5 pixel font (capitals, digits and a little punctuation) with an ink
   outline. Citadel names, "(fallen)" and the floating damage numbers use it, so they are crisp at every scale and need no font file.
   Citadel health bars are pixel boxes like the unit ones. The old vector helpers `disc`, `line`, `poly` and `seeded` are gone from `app.js`.
+- **Pixel UI (step 6).** `style.css` is rewritten: Press Start 2P everywhere (embedded from `static/fonts/`, SIL Open Font License, licence
+  text beside it; no external requests), text sized on the font's 8 pixel grid (8px, 16px, 24px), square corners, bevelled buttons that
+  press down, notched panels with a double border, hard-edged shadows, pixel checkboxes and sliders, and a stepped arch on the login
+  screen. Colours come from the game palette. Armoury icons are drawn at 32 x 32 (a whole-number zoom of the 16 pixel art) and shown
+  unsmoothed. The sidebar is wider (328 px) to fit the font. Phones work: the battle screen stacks, and the map uses a fractional scale.
+  The upgrade arrow in tower popups is now a character the font has.
 - **Shared drawing kit.** `pixel.js` gains `blob` (a pixel disc) and `localFrame` (draw in a unit's own forward/sideways axes),
   now also used by `towers.js`.
 - **Browser smoke test.** `tests/test_browser.py` starts the real server, enters a battle in headless Chromium and checks the buffer, the

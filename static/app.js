@@ -358,7 +358,7 @@ function trackRow(d, track, rank, base, p, hint, run, locked = false) {
   const next = t.steps[rank], now = fmt(rankedStat(t, base, rank), t.stat);
   if (!next) return el("button", { textContent: `${t.label} ${now}: fully upgraded`, disabled: true });
   const cost = priced(next.cost);
-  return el("button", { textContent: `${t.label} ${now} \u2192 ${fmt(next.value, t.stat)}  (${cost})  [${hint}]`,
+  return el("button", { textContent: `${t.label} ${now} \u00bb ${fmt(next.value, t.stat)}  (${cost})  [${hint}]`,
     disabled: locked || p.req < cost, onclick: run });
 }
 const priced = cost => Math.round(cost * ((snap && snap.costMult) || 1)); // upgrade prices under the Ruinous Toll curse
@@ -515,9 +515,9 @@ function buildArmoury() {
   const troops = tab === "troops", items = Object.entries(troops ? content.troops : content.towers);
   $("tab-towers").classList.toggle("on", !troops); $("tab-troops").classList.toggle("on", troops);
   $("armoury").replaceChildren(...items.map(([kind, d], i) => {
-    const icon = el("canvas", { width: 68, height: 68 });
+    const icon = el("canvas", { width: 32, height: 32 });
     const g = icon.getContext("2d");
-    g.scale(68, 68);
+    g.scale(32, 32);
     if (troops) drawTroop(g, kind, 0.5, 0.5, -Math.PI / 2, 0, 1, seatColour(meIndex()), true);
     else drawTower(g, kind, 0.5, 0.5, [0, 0, 0], -Math.PI / 2, seatColour(meIndex()), 0);
     const b = el("button", { title: d.desc, onclick: () => (troops ? pickTroop : pick)(kind) }, icon,

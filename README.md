@@ -106,3 +106,8 @@ Start with [agent/CONTEXT.md](agent/CONTEXT.md) (design, protocol, recipes, know
 
 Identity is decided in one place, `Lobby._hello` in `server/lobby.py`.
 Check a token or password there; the rest of the server only uses the resulting name.
+
+## Third-party material
+
+The interface font is Press Start 2P by CodeMan38, under the SIL Open Font License 1.1. The font files and the
+licence text are in `static/fonts/` and are served by the game itself, so nothing is loaded from another site.

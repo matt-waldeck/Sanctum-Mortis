@@ -38,6 +38,10 @@ AUDIO_ASSETS = (
 )
 for asset in AUDIO_ASSETS:
     FILES[f"/audio/{asset}"] = (f"audio/{asset}", "audio/wav")
+# Press Start 2P (SIL Open Font License; the licence text ships beside the files).
+for font in ("press-start-2p-latin.woff2", "press-start-2p-latin-ext.woff2"):
+    FILES[f"/fonts/{font}"] = (f"fonts/{font}", "font/woff2")
+FILES["/fonts/OFL.txt"] = ("fonts/OFL.txt", "text/plain; charset=utf-8")
 MAX_MESSAGE = 4096
 MAX_CONNECTIONS = 300
 PING_EVERY = 15.0  # browsers answer pings even in throttled background tabs

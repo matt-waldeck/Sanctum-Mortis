@@ -426,7 +426,10 @@ connected.
   falls back to the cultist), and a size in `BIG` if it is larger than one tile.
 - **Effects.** `addEffect` in app.js only decides which effect to start and how long it lasts; the drawing is `SM.Effects.*` (solid
   pixels, `k` from 0 to 1, fading by dither). Overlays (range circles, the PvP claim tint, citadel labels) are in the same file. Text
-  over the battlefield uses the 3 x 5 bitmap font (`FX.text`, capitals only); the page UI still uses CSS fonts.
+  over the battlefield uses the 3 x 5 bitmap font (`FX.text`, capitals only); the page UI uses Press Start 2P from `static/fonts/`.
+- **UI style.** `style.css` uses tokens in `:root` taken from `palette.js`. Keep text at 8px, 16px or 24px (the font's pixel grid), keep
+  corners square, and avoid blur, gradients and alpha in new UI. Characters outside the font's Latin subsets fall back to the system
+  monospace font (the arrow in upgrade buttons is `\u00bb` for that reason).
 
 - `app.js` remains one IIFE with no framework. `audio.js` is a separate IIFE exposed as `window.SanctumAudio`; the gameplay client sends semantic events to it and does not own playback details. Screens are `<section class="screen">` toggled by `show()`.
 - Settings: `#settings-dialog` is a centred modal window opened by the battle sidebar's Settings button (next to Leave Game) or, on every

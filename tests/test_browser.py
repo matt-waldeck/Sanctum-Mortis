@@ -61,6 +61,8 @@ class PixelRendererTest(unittest.TestCase):
         cls.server.kill()
         cls.server.wait()
 
+    names = iter(range(1, 1000))
+
     def open_battle(self, width, height, dpr=1):
         ctx = self.browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=dpr)
         self.addCleanup(ctx.close)
@@ -69,7 +71,7 @@ class PixelRendererTest(unittest.TestCase):
         page.on("console", lambda m: self.errors.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda e: self.errors.append(str(e)))
         page.goto(f"http://127.0.0.1:{self.port}/")
-        page.fill("#name", "Tester")
+        page.fill("#name", f"Tester{next(self.names)}")
         page.click("#login-form button.primary")
         page.click("#create")
         page.click("#start")
@@ -281,6 +283,28 @@ class PixelRendererTest(unittest.TestCase):
         self.assertTrue(result["letters"])
         self.assertTrue(result["caseless"])
         self.assertEqual(self.errors, [])
+
+    def test_pixel_ui(self):
+        for width, height in ((1400, 820), (390, 844)):
+            page = self.open_battle(width, height)
+            result = page.evaluate("""() => ({
+              font: document.fonts.check('8px "Press Start 2P"'),
+              family: getComputedStyle(document.body).fontFamily,
+              radius: [...document.querySelectorAll('button')].map(b => getComputedStyle(b).borderRadius).filter(r => r !== '0px').length,
+              overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+              icon: [document.querySelector('#armoury canvas').width, document.querySelector('#armoury canvas').height],
+            })""")
+            self.assertTrue(result["font"], width)                 # Press Start 2P really loaded
+            self.assertIn("Press Start 2P", result["family"])
+            self.assertEqual(result["radius"], 0)                  # square corners everywhere
+            self.assertLessEqual(result["overflow"], 0, width)     # nothing pushes the page sideways, even on a phone
+            self.assertEqual(result["icon"], [32, 32])
+            self.assertEqual(self.errors, [])
+        for path, kind in (("/fonts/press-start-2p-latin.woff2", "font/woff2"), ("/fonts/press-start-2p-latin-ext.woff2", "font/woff2"), ("/fonts/OFL.txt", "text/plain")):
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}", timeout=3) as r:
+                self.assertEqual(r.status, 200)
+                self.assertTrue(r.headers["Content-Type"].startswith(kind), path)
+                self.assertGreater(len(r.read()), 1000)
 
 
 if __name__ == "__main__":

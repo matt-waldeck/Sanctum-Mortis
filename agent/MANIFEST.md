@@ -42,6 +42,7 @@ sanctum-mortis/
 │   ├── towers.js
 │   ├── units.js
 │   ├── effects.js
+│   ├── fonts/ (press-start-2p-latin.woff2, press-start-2p-latin-ext.woff2, OFL.txt)
 │   └── audio/             (22 original WAV assets)
 └── tests/
     ├── __init__.py
@@ -123,7 +124,7 @@ All but the login screen were captured before the rename; none of them show the 
 | `test_game.py` | no | 65 tests: map determinism and lane integrity over 500 seeds, PvP map validity; build rules; repair pricing and every curse (`CurseTests`); player colours; ownership and leaving; gifting; orbital strike; defeat; scaling and the small-game income bonus; PvP troops, falls and wins; `RegressionTests` for each bug that was found and fixed. |
 | `test_fuzz.py` | no | 5 seeded tests, about 11 s: random co-op, endless and PvP games, and 8,000 hostile or random protocol messages through the lobby. They check rules rather than outcomes: no crash; no negative or non-finite requisition; no tower on the road, on a rival's ground or on another tower; a refused action changes nothing; gifts conserve money; every snapshot is strict JSON; the server only sends message types `app.js` knows. A failure names the mode, seed and step; `play_randomly(mode, seed)` replays it. One test plants damage to prove the checker can fail. |
 | `test_net.py` | no | 15 tests against a real server on a local port, with a minimal WebSocket client: static files and path traversal; name rules; shared host options, private-room passwords, solo rooms and colour choice; shared battle, rejoin and new map; joining a finished battle; hostile input; ping. |
-| `test_browser.py` | no | 8 tests in headless Chromium against a real server: buffer and canvas sizes, scale following the window, whole-number scale on a sharp screen, sprite loader (player colour, 8 facings, animation frames, biome palettes), terrain painter (water frames, bridges, determinism, unknown tiles), tower sprites (facings, animation, ranks, owner colour, broken state), unit sprites (sizes, walk frames, facings, owner colour, bars, status marks), effects (every effect draws, only solid pixels, the bitmap font). Skipped when Playwright or a browser is missing; `SANCTUM_SHOTS=<dir>` saves screenshots. |
+| `test_browser.py` | no | 9 tests in headless Chromium against a real server: buffer and canvas sizes, scale following the window, whole-number scale on a sharp screen, sprite loader (player colour, 8 facings, animation frames, biome palettes), terrain painter (water frames, bridges, determinism, unknown tiles), tower sprites (facings, animation, ranks, owner colour, broken state), unit sprites (sizes, walk frames, facings, owner colour, bars, status marks), effects (every effect draws, only solid pixels, the bitmap font), pixel UI (font loads, square corners, no sideways overflow at desktop and phone widths, font files served). Skipped when Playwright or a browser is missing; `SANCTUM_SHOTS=<dir>` saves screenshots. |
 | `bot.py` | no | Computer player used by tests and balancing: `play(seed, players, strikes, build, dt)`, `best_tile()`, `BUILD_ORDER`. |
 | `balance.py` | no | `python -m tests.balance`: veteran win rates for 1, 2, 4 and 6 players. |
 
