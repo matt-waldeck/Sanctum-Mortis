@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased (2.0.0 in progress)
+## 2.0.0 - 14 December 2026
+
+The pixel-art release. Everything you see and hear is new: the battlefield, towers, enemies, effects, interface and sound are drawn
+and synthesised in code, in one dark pixel style, with no image or audio files made outside the project. Game rules, balance, the
+network protocol (still 6) and the server's behaviour are unchanged, so v1.3 and v2.0 behave the same in play.
+
 
 - **Pixel renderer foundation (step 1 of the graphics rework).** The battlefield is now drawn into a fixed low-resolution buffer,
   16 pixels per tile, and scaled up to the screen without smoothing. The scale is the largest whole number that fills at least
@@ -52,6 +57,9 @@
   triangle eighths, kick, snare and hats, and a lead riff that comes in after four bars. Victory resolves to a D major chord, and defeat is a slow
   descent. Effects keep their names and are matched to the old set's loudness, so the mix and sliders behave as before. Effects are now mono
   and music stereo, and the set is about a fifth smaller (about 6.7 MB, was 8.5 MB). `audio.js` and the server whitelist are unchanged.
+- **New screenshots (step 8).** All five README pictures are retaken with the pixel renderer, interface and chiptune-era HUD, by the new
+  `tools/take_screenshots.py` (headless Chromium, a two-player campaign with a simple tower placer, and a sped-up game clock that
+  applies to that script only). The version is now 2.0.0.
 
 ## 1.3.0
 

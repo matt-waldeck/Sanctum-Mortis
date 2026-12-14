@@ -13,7 +13,8 @@ sanctum-mortis/
 ├── CHANGELOG.md
 ├── LICENSE
 ├── tools/
-│   └── generate_audio.py     (optional authoring utility)
+│   ├── generate_audio.py     (optional authoring utility)
+│   └── take_screenshots.py   (optional authoring utility)
 ├── Dockerfile
 ├── .dockerignore
 ├── .github/workflows/docker-publish.yml
@@ -60,6 +61,7 @@ sanctum-mortis/
 |---|---|---|
 | `README.md` | no | How to run, play and deploy. |
 | `CHANGELOG.md` | no | What changed in each version. |
+| `tools/take_screenshots.py` | no | Optional Playwright script that retakes the five README screenshots against a throw-away server with a sped-up clock. | Two-player campaign driver, tower placer, one function per shot. | none |
 | `tools/generate_audio.py` | no | Optional NumPy-based chiptune generator (pulse, triangle and noise channels) for the whole WAV set; not used at runtime or in the Docker image. |
 | `LICENSE` | no | GNU GPL version 3. |
 | `.github/workflows/docker-publish.yml` | no | GitHub Action that runs the tests, then builds and publishes the Docker image (on `main`, a nightly schedule and `v*.*.*` tags; pull requests run the tests and a build without publishing). |
@@ -76,8 +78,8 @@ sanctum-mortis/
 
 ## `screenshots/` (documentation only, not in the image)
 
-Taken during test runs. Requisition and wave numbers were set artificially.
-All but the login screen were captured before the rename; none of them show the name.
+Taken by `tools/take_screenshots.py` for v2.0.0, from real play at a sped-up game clock, so wave and requisition numbers are
+whatever the session reached. They show the pixel renderer and interface.
 
 | File | Shows |
 |---|---|

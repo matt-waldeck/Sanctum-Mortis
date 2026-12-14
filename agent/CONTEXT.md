@@ -4,7 +4,7 @@ Read this first when picking the project up, whether you are a person or an AI
 assistant. [MANIFEST.md](MANIFEST.md) says what each file is. [README.md](../README.md)
 is for people running and playing the game.
 
-State described here: 8 December 2026, version 1.3.0 (see `CHANGELOG.md`).
+State described here: 14 December 2026, version 2.0.0 (see `CHANGELOG.md`).
 
 ---
 
@@ -77,6 +77,8 @@ The owner did not specify these. They are open to change.
   (Phrygian-dominant A major chord for the pull home); victory ends on a D major chord, defeat is a slow descent. The owner's brief was "dark, simple,
   gritty". Effect loudness is matched to the v1 set (within about 1 dB RMS) so the per-event volumes in `audio.js` still balance.
   Checked: 94 tests; all 22 files decode in headless Chromium.
+- **v2.0.0 release (graphics rework step 8).** Version bumped to 2.0.0; the protocol stays at 6. The README screenshots are retaken by
+  `tools/take_screenshots.py`, which runs a throw-away server with the game clock sped up (in that script's own process only).
 - Checked (original audio build): all 85 unit/network tests; JavaScript syntax; a headless Chromium audio-manager smoke test (audio context running, all 22 buffers decoded, music started, three controls present); static audio whitelist completeness. Docker itself could not be built in the assistant environment because the Docker CLI was unavailable.
 
 **Works, and was checked**

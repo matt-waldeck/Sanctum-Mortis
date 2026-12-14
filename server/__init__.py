@@ -1,1 +1,1 @@
-__version__ = "1.3.0"  # the one place the version number lives; see agent/CONTEXT.md, "Releasing"
+__version__ = "2.0.0"  # the one place the version number lives; see agent/CONTEXT.md, "Releasing"

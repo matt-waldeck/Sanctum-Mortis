@@ -1,11 +1,11 @@
 # Sanctum Mortis
 
-Co-operative multiplayer tower defense in a grimdark gothic sci-fi setting.
+Co-operative multiplayer tower defense in a grimdark gothic sci-fi setting, in pixel art with a chiptune soundtrack.
 Players use a web browser; the server is one Python container.
 
 ![Two players defending against a wave](screenshots/03-battle.png)
 
-More in [`screenshots/`](screenshots/).
+More in [`screenshots/`](screenshots/). To retake them: `python tools/take_screenshots.py` (needs Playwright).
 
 ## Run
 
