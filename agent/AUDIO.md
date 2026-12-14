@@ -2,7 +2,17 @@
 
 ## Design intent
 
-The current sound palette is gothic-industrial rather than high-fantasy: low bowed-string-like drones, hollow choir tones, iron bells, restrained war drums, mechanical weapon transients and heavy citadel impacts. The music and effects in `static/audio/` were synthesised specifically for this project and are delivered as local WAV files. The optional source generator is `tools/generate_audio.py`; it runs only during asset authoring and requires NumPy. Run it from the repository root with `python tools/generate_audio.py` to regenerate the current set. NumPy is not used by the game server or browser runtime.
+Since v2.0.0 the sound palette is 8-bit chiptune to match the pixel art, and it is meant to be dark, simple and gritty rather than bright: minor keys, a thin 12.5% pulse lead, a slow triangle bass, sparse noise percussion and short, blunt effects. The WAV files in `static/audio/` are synthesised by `tools/generate_audio.py` (originals made for this project, delivered as local files). Run it from the repository root with `python tools/generate_audio.py` to regenerate the whole set. It needs NumPy; the game server and browser do not.
+
+## How the sounds are made
+
+- Three channel types, as on a console: **pulse** (12.5%, 25% or 50% duty, zero-mean like AC-coupled hardware), **triangle** (4-bit stepped) and **noise** (a 15-bit LFSR; the short "metallic" mode is used for hats, crackle and buzz).
+- Volume has 16 levels and envelopes and pitch slides change 60 times a second, so fades and sweeps are stepped, not smooth. Most of the grit comes from this.
+- Everything is rendered at four times the file rate (22050 Hz) and averaged down, so high notes stay crisp without harsh aliasing.
+- Music is stereo (arpeggio and its dotted echo are panned apart; the lead is slightly left). Effects are mono, so the engine can pan them by where they happen.
+- Loops fold anything that rings past the end back onto the start, so there is no seam. One-shots get a short fade in and out, so there are no clicks.
+- Music is in D minor with an A major chord before the tonic for a dark pull: Dm, Bb, Gm, A in the war room (60 BPM, 8 bars) and Dm, Dm, Bb, A in battle (128 BPM, 16 bars; the first four bars have no lead).
+- Effect levels are matched to the loudness of the v1 set, so the per-event volumes in `audio.js` still balance. If you change a sound, check its RMS against its neighbours rather than its peak (square waves are much denser than noise at the same peak).
 
 ## Runtime architecture
 
@@ -16,10 +26,10 @@ The current sound palette is gothic-industrial rather than high-fantasy: low bow
 
 | Audio key | Asset | Use |
 |---|---|---|
-| `sanctum` | `music_sanctum.wav` | Login, lobby, war room and preparation phase; looping, 32 seconds |
-| `battle` | `music_battle.wav` | Active enemy wave; looping, 32 seconds |
-| `victory` | `music_victory.wav` | Co-op victory or PvP win; one-shot cue |
-| `defeat` | `music_defeat.wav` | Citadel lost or PvP defeat; one-shot cue |
+| `sanctum` | `music_sanctum.wav` | Login, lobby, war room and preparation phase; looping, 32 seconds, 60 BPM |
+| `battle` | `music_battle.wav` | Active enemy wave; looping, 30 seconds, 128 BPM |
+| `victory` | `music_victory.wav` | Co-op victory or PvP win; one-shot cue, about 3 seconds |
+| `defeat` | `music_defeat.wav` | Citadel lost or PvP defeat; one-shot cue, about 9 seconds |
 
 ## Sound effects
 
@@ -46,9 +56,9 @@ The current sound palette is gothic-industrial rather than high-fantasy: low bow
 
 Sound effects have per-event throttles and voice limits to prevent large waves from turning into an uncontrolled wall of repeated samples. Where event coordinates are available, effects are panned across the stereo field.
 
-## Future theme swaps
+## Changing the theme again
 
-For the v2.0.0 retro redesign, keep the semantic audio keys and the `window.SanctumAudio` API stable. Replace the WAV files in place with 8-bit/chiptune versions, or update the filename values in the `ASSETS` map in `static/audio.js`. This lets the visual redesign and audio reskin evolve independently. New gameplay mechanics can add a semantic event mapping in `SanctumAudio.event()` without changing the server's game rules.
+The semantic audio keys and the `window.SanctumAudio` API are stable, and the v2.0.0 chiptune set kept every file name. To restyle, regenerate the WAV files in place (or change the filename values in the `ASSETS` map in `static/audio.js`). New gameplay mechanics can add a semantic event mapping in `SanctumAudio.event()` without changing the server's game rules.
 
 When adding an asset:
 

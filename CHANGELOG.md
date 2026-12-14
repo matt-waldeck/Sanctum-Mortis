@@ -46,6 +46,12 @@
   now also used by `towers.js`.
 - **Browser smoke test.** `tests/test_browser.py` starts the real server, enters a battle in headless Chromium and checks the buffer, the
   scale rules and the sprite loader. It skips itself when Playwright or a browser is not installed.
+- **Chiptune audio (step 7).** All 22 sounds are rebuilt as 8-bit chiptune by `tools/generate_audio.py` (pulse, triangle and noise channels,
+  16 volume levels, 60 Hz stepped envelopes and pitch slides), dark, simple and gritty to fit the pixel art. The war-room loop is 32 s of
+  slow triangle bass, a thin pulse dirge and a dotted-echo arpeggio at 60 BPM in D minor; the battle loop is 30 s at 128 BPM with driving
+  triangle eighths, kick, snare and hats, and a lead riff that comes in after four bars. Victory resolves to a D major chord, and defeat is a slow
+  descent. Effects keep their names and are matched to the old set's loudness, so the mix and sliders behave as before. Effects are now mono
+  and music stereo, and the set is about a fifth smaller (about 6.7 MB, was 8.5 MB). `audio.js` and the server whitelist are unchanged.
 
 ## 1.3.0
 

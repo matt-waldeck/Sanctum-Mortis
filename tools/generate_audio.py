@@ -1,141 +1,342 @@
-import numpy as np, wave, math
+"""Sanctum Mortis chiptune generator (v2.0.0).
+
+Writes every WAV in static/audio/ from three classic channel types: pulse (square, with
+12.5 / 25 / 50 % duty), triangle (4-bit stepped) and noise (an LFSR, long or "metallic"
+short mode). Envelopes and pitch slides update 60 times a second and volume has 16 levels,
+which is where most of the crunch comes from. Everything is rendered at 4x the file rate and
+averaged down, so high notes stay gritty without folding back as harsh aliasing.
+
+Run from the repository root:  python tools/generate_audio.py
+Needs NumPy; the game server and browser do not. File names and semantic keys are unchanged
+from v1 (see agent/AUDIO.md), so audio.js and server/web.py need no edits.
+"""
+import wave
 from pathlib import Path
-OUT=Path('static/audio'); OUT.mkdir(parents=True, exist_ok=True)
-SR=22050
-rng=np.random.default_rng(314159)
 
-def write(name, x):
-    x=np.asarray(x, dtype=np.float64)
-    if x.ndim==1: x=np.stack([x,x],axis=1)
-    peak=max(1e-9, float(np.max(np.abs(x))))
-    x=np.tanh(x*0.92/peak)*0.92
-    pcm=(x*32767).astype('<i2')
-    with wave.open(str(OUT/(name+'.wav')),'wb') as f:
-        f.setnchannels(2); f.setsampwidth(2); f.setframerate(SR); f.writeframes(pcm.tobytes())
+import numpy as np
 
-def mix(*parts):
-    n=max(map(len,parts)); out=np.zeros(n)
-    for p in parts: out[:len(p)]+=p
-    return out
+OUT = Path('static/audio')
+SR = 22050                 # file sample rate
+OS = 4                     # oversampling while rendering
+SRI = SR * OS
+TICK = 60                  # envelope / pitch update rate, like a console frame clock
+LEVELS = 16                # volume steps
 
-def tone(freq, dur, amp=1, decay=None, phase=0):
-    n=int(dur*SR); t=np.arange(n)/SR
-    e=np.exp(-t/decay) if decay else np.clip(np.minimum(t/.02,(dur-t)/.15),0,1)
-    return amp*e*np.sin(2*np.pi*freq*t+phase)
 
-def sweep(f0,f1,dur,amp=1,decay=.4, noise_amt=0):
-    n=int(dur*SR); t=np.arange(n)/SR
-    k=math.log(f1/f0)/max(dur,1e-4)
-    phase=2*np.pi*f0*(np.exp(k*t)-1)/k if abs(k)>1e-7 else 2*np.pi*f0*t
-    sig=np.sin(phase)*np.exp(-t/decay)
-    if noise_amt:
-        sig += rng.normal(0,1,n)*np.exp(-t/(decay*.55))*noise_amt
-    return amp*sig
+def mtof(m):
+    return 440.0 * 2 ** ((m - 69) / 12)
 
-def bell(freq,dur,amp=.2,decay=2.0):
-    n=int(dur*SR); t=np.arange(n)/SR; e=np.exp(-t/decay)
-    return amp*e*(np.sin(2*np.pi*freq*t)+.48*np.sin(2*np.pi*freq*2.01*t+.2)+.18*np.sin(2*np.pi*freq*3.97*t+.7))
 
-def add_at(dst, src, at):
-    i=int(at*SR); j=min(len(dst),i+len(src))
-    if 0<=i<len(dst): dst[i:j]+=src[:j-i]
+def _lfsr(short):
+    reg, out = 1, []
+    for _ in range(93 if short else 32767):
+        bit = (reg ^ (reg >> (6 if short else 1))) & 1
+        reg = (reg >> 1) | (bit << 14)
+        out.append(1.0 if reg & 1 else -1.0)
+    return np.array(out)
 
-def synth_music(name, battle=False, length=32):
-    n=int(length*SR); t=np.arange(n)/SR; left=np.zeros(n); right=np.zeros(n)
-    chords=[(73.42,87.31,110.0,146.83),(58.27,73.42,87.31,116.54),(49.0,58.27,73.42,98.0),(55.0,65.41,82.41,110.0)]
-    for bar,chord in enumerate(chords):
-        start=bar*8; mask=(t>=start)&(t<(bar+1)*8); tt=t[mask]-start
-        fade=np.minimum(1,tt/1.7)*np.minimum(1,(8-tt)/1.7)
-        pad=np.zeros(mask.sum())
-        for j,f in enumerate(chord):
-            lfo=1+.004*np.sin(2*np.pi*(.13+j*.025)*tt+j)
-            pad+=(.18/(j+1)**.45)*np.sin(2*np.pi*f*tt*lfo+j*.4)
-            pad+=(.055/(j+1))*np.sin(2*np.pi*f*2.005*tt+j)
-        pad+=.12*np.sin(2*np.pi*(chord[0]/2)*tt)
-        pad*=fade*(.72 if battle else .95)
-        left[mask]+=pad; right[mask]+=np.roll(pad,int(.013*SR))
-        choir_f=chord[2]*2
-        choir=np.sin(2*np.pi*choir_f*tt+.12*np.sin(2*np.pi*.18*tt))+.32*np.sin(2*np.pi*choir_f*1.498*tt+.7)
-        choir*=fade*(.085 if battle else .11)
-        left[mask]+=choir; right[mask]+=np.roll(choir,int(.021*SR))
-        add_at(left,bell(chord[1]*2,5.2,.12 if battle else .16,2.4),start+1.0)
-        add_at(right,bell(chord[1]*2.004,5.2,.11 if battle else .15,2.4),start+1.0)
-    for bar in range(4):
-        start=bar*8
-        if battle:
-            for beat in range(10):
-                at=start+beat*.8
-                if at>=length-.8: continue
-                dur=.52; nn=int(dur*SR); tt=np.arange(nn)/SR
-                pitch=55*np.exp(-tt*4.2)
-                kick=np.sin(2*np.pi*pitch*tt)*np.exp(-tt*7)
-                noise=rng.normal(0,1,nn)*np.exp(-tt*19)*.18
-                drum=(kick*.33+noise)*.9
-                add_at(left,drum,at); add_at(right,drum*.94,at+.012)
-            for beat in [2,6]:
-                at=start+beat*.8
-                if at<length-1:
-                    cl=bell(174.61,1.4,.10,.55)
-                    add_at(left,cl,at); add_at(right,cl*.8,at+.03)
-        else:
-            at=start+5.0
-            if at<length-1:
-                cl=bell(110,2.7,.095,1.2)
-                add_at(left,cl,at); add_at(right,cl*.85,at+.04)
-    noise=rng.normal(0,1,n); filt=np.empty(n); prev=0.0
-    for i,v in enumerate(noise):
-        prev+=.035*(v-prev); filt[i]=prev
-    texture=filt*(.018 if battle else .024)*(0.5+0.5*np.sin(2*np.pi*t/length))
-    left+=texture; right+=np.roll(texture,int(.04*SR))
-    xf=int(.08*SR); blend=np.linspace(0,1,xf)
-    left[-xf:]=left[-xf:]*(1-blend)+left[:xf]*blend
-    right[-xf:]=right[-xf:]*(1-blend)+right[:xf]*blend
-    write(name,np.stack([left,right],axis=1))
 
-synth_music('music_sanctum',False,32); synth_music('music_battle',True,32)
+LFSR = {False: _lfsr(False), True: _lfsr(True)}
 
-def stinger(name,victory=True):
-    n=int(8*SR); x=np.zeros(n); y=np.zeros(n)
-    if victory:
-        for i,f in enumerate([146.83,174.61,220.0,293.66]):
-            at=.25+i*.72; add_at(x,bell(f,5.5,.20,2.4),at); add_at(y,bell(f*1.003,5.5,.19,2.5),at+.025)
-        add_at(x,sweep(55,38,3.4,.48,1.7,.35),0); add_at(y,sweep(54,37,3.5,.46,1.8,.34),0)
-        add_at(x,bell(73.42,6,.16,3),2.5); add_at(y,bell(73.5,6,.15,3),2.54)
-    else:
-        add_at(x,sweep(115,32,5.5,.8,3.5,.65),0); add_at(y,sweep(112,30,5.7,.78,3.7,.62),0)
-        for f,at in [(58.27,.5),(43.65,2.2),(36.71,4.0)]:
-            add_at(x,bell(f,4,.18,2.3),at); add_at(y,bell(f*.997,4,.17,2.4),at+.03)
-        add_at(x,tone(27.5,4.5,.25,decay=2.5),2); add_at(y,tone(27.4,4.5,.24,decay=2.5),2.03)
-    fade=np.ones(n); fade[:int(.04*SR)]=np.linspace(0,1,int(.04*SR)); fade[-int(.5*SR):]=np.linspace(1,0,int(.5*SR))
-    write(name,np.stack([x*fade,y*fade],axis=1))
-stinger('music_victory',True); stinger('music_defeat',False)
 
-# dark brass / stone interface
-n=int(.12*SR); t=np.arange(n)/SR
-write('sfx_ui_click',mix(.22*np.sin(2*np.pi*(720-250*t)*t)*np.exp(-t*34),rng.normal(0,.025,n)*np.exp(-t*55)))
-write('sfx_ui_confirm',mix(bell(523.25,.42,.25,.16),bell(783.99,.5,.18,.22)))
-write('sfx_ui_error',sweep(240,125,.32,.34,.22,.08))
-# weapon and battlefield palette
-n=int(.42*SR); t=np.arange(n)/SR; noise=rng.normal(0,1,n)
-write('sfx_tower_shot',mix(noise*np.exp(-t*52)*.55,sweep(115,48,.42,.48,.12,.18)))
-write('sfx_tower_beam',mix(sweep(180,720,.25,.16,.32),sweep(980,155,.47,.34,.24,.16),.10*np.sin(2*np.pi*62*t)*np.exp(-t*8)))
-n=int(.82*SR); t=np.arange(n)/SR; noise=rng.normal(0,1,n); low=np.convolve(noise,np.ones(90)/90,mode='same')
-write('sfx_tower_flame',mix(low*.55*np.exp(-t*3.6),noise*.10*np.exp(-t*4.4),sweep(90,42,.45,.25,.25)))
-n=int(.65*SR); x=np.zeros(n)
-for at,f in [(0,1500),(.09,920),(.20,1850),(.33,680)]: add_at(x,sweep(f,f*.34,.22,.23,.075,.45),at)
-write('sfx_tower_chain',x)
-write('sfx_tower_mortar',mix(sweep(74,34,.34,.72,.22,.55),sweep(540,150,.68,.14,.54,.08)))
-n=int(1.7*SR); t=np.arange(n)/SR; noise=rng.normal(0,1,n); rumble=np.convolve(noise,np.ones(180)/180,mode='same')
-write('sfx_explosion',mix(noise*.29*np.exp(-t*3.6),rumble*.95*np.exp(-t*1.9),sweep(82,25,1.65,.66,1.05,.45)))
-n=int(2.5*SR); t=np.arange(n)/SR; noise=rng.normal(0,1,n); low=np.convolve(noise,np.ones(240)/240,mode='same')
-write('sfx_orbital_strike',mix(sweep(42,24,2.5,.95,1.9,.5),noise*.34*np.exp(-t*2.7),low*.9*np.exp(-t*1.0)))
-write('sfx_enemy_die',mix(sweep(520,95,.7,.30,.36,.18),bell(185,.8,.12,.30)))
-write('sfx_boss_die',mix(sweep(190,28,1.75,.58,1.1,.38),bell(55,1.8,.22,.8)))
-write('sfx_enemy_leak',mix(sweep(88,36,.85,.55,.56,.2),bell(73.4,1.0,.11,.5)))
-write('sfx_tower_break',mix(sweep(280,48,.7,.50,.25,.25),bell(110,.9,.18,.45)))
-write('sfx_tower_repair',mix(bell(392,.8,.18,.38),bell(587.3,.9,.16,.5),sweep(160,310,.4,.12,.25)))
-write('sfx_citadel_hit',mix(sweep(64,30,.85,.8,.55,.45),bell(82.4,1.0,.12,.5)))
-write('sfx_citadel_fall',mix(sweep(95,22,2.5,1.0,1.65,.65),bell(43.65,2.8,.22,1.6)))
-write('sfx_strike_mark',mix(sweep(340,880,.5,.13,.42),bell(880,1.2,.12,.7)))
-print('Generated',len(list(OUT.glob('*.wav'))),'assets')
-for p in sorted(OUT.glob('*.wav')): print(p.name, round(p.stat().st_size/1024),'KB')
+# ---------------------------------------------------------------- voices
+def _grid(dur):
+    return np.arange(int(dur * SRI)) / SRI
+
+
+def _freq(f, t):
+    """Constant or callable(t) pitch, held between 60 Hz ticks."""
+    if callable(f):
+        return np.asarray(f(np.floor(t * TICK) / TICK), dtype=float) * np.ones_like(t)
+    return float(f) * np.ones_like(t)
+
+
+def _env(t, dur, attack=0.0, decay=0.0, sustain=0.0, release=0.02, levels=LEVELS):
+    te = np.floor(t * TICK) / TICK
+    e = np.ones_like(te)
+    if attack:
+        e *= np.minimum(1.0, te / attack)
+    if decay:
+        e *= sustain + (1 - sustain) * np.exp(-te / decay)
+    if release:
+        e *= np.clip((dur - t) / release, 0, 1)
+    return np.round(e * levels) / levels
+
+
+def pulse(f, dur, duty=0.5, amp=1.0, **env):
+    t = _grid(dur)
+    ph = (np.cumsum(_freq(f, t)) / SRI) % 1.0
+    w = (np.where(ph < duty, 1.0, 0.0) - duty) / max(duty, 1 - duty)   # zero mean, like AC-coupled hardware
+    return amp * w * _env(t, dur, **env)
+
+
+def tri(f, dur, amp=1.0, **env):
+    t = _grid(dur)
+    ph = (np.cumsum(_freq(f, t)) / SRI) % 1.0
+    w = 2 * np.abs(2 * ph - 1) - 1
+    w = np.round((w + 1) / 2 * 15) / 15 * 2 - 1                       # 4-bit
+    env.setdefault('levels', 8)
+    return amp * w * _env(t, dur, **env)
+
+
+def noise(rate, dur, short=False, amp=1.0, **env):
+    t = _grid(dur)
+    tab = LFSR[short]
+    idx = (np.cumsum(_freq(rate, t)) / SRI).astype(np.int64) % len(tab)
+    return amp * tab[idx] * _env(t, dur, **env)
+
+
+def add_at(dst, src, at, gain=1.0):
+    i = int(round(at * SRI))
+    if 0 <= i < len(dst):
+        j = min(len(dst), i + len(src))
+        dst[i:j] += src[:j - i] * gain
+
+
+def silence(dur):
+    return np.zeros(int(dur * SRI))
+
+
+def write(name, x, peak=0.8, looping=False, fade_out=0.008):
+    x = np.asarray(x, dtype=float)
+    m = (len(x) // OS) * OS
+    x = x[:m].reshape(-1, OS, *x.shape[1:]).mean(axis=1)
+    x = x * (peak / max(1e-9, float(np.max(np.abs(x)))))
+    if not looping:                                                     # no clicks on one-shots
+        shape = (-1,) + (1,) * (x.ndim - 1)
+        a, b = int(0.002 * SR), min(len(x), int(fade_out * SR))
+        x[:a] *= np.linspace(0, 1, a).reshape(shape)
+        x[-b:] *= np.linspace(1, 0, b).reshape(shape)
+    pcm = (np.clip(x, -1, 1) * 32767).astype('<i2')
+    with wave.open(str(OUT / (name + '.wav')), 'wb') as f:
+        f.setnchannels(1 if x.ndim == 1 else 2)
+        f.setsampwidth(2)
+        f.setframerate(SR)
+        f.writeframes(pcm.tobytes())
+
+
+def loop(left, right, length):
+    """Fold anything that rang past the end back onto the start so the loop has no seam."""
+    n = int(length * SRI)
+    out = []
+    for ch in (left, right):
+        head, tail = ch[:n].copy(), ch[n:]
+        head[:len(tail)] += tail
+        out.append(head)
+    return np.stack(out, axis=1)
+
+
+def cut(left, right, length):
+    """One-shots: keep the first `length` seconds."""
+    n = int(length * SRI)
+    return np.stack([left[:n], right[:n]], axis=1)
+
+
+def place(L, R, src, at, pan=0.0, gain=1.0):
+    add_at(L, src, at, gain * min(1.0, 1 - pan))
+    add_at(R, src, at, gain * min(1.0, 1 + pan))
+
+
+# ---------------------------------------------------------------- music
+# D minor, with a major dominant (A) for the dark Phrygian-dominant pull back to the tonic.
+# bass root (midi), arpeggio base (midi), chord-tone intervals
+DM = (38, 62, (0, 3, 7, 12))
+BB = (34, 58, (0, 4, 7, 12))
+GM = (31, 55, (0, 3, 7, 12))
+A7 = (33, 57, (0, 4, 7, 12))
+
+
+def vib(base, delay=0.3, depth=0.006, rate=5.5):
+    return lambda t: base * (1 + depth * np.sin(2 * np.pi * rate * t) * np.clip((t - delay) / 0.3, 0, 1))
+
+
+def music_sanctum():
+    bpm, bars = 60, 8
+    st = 60.0 / bpm / 4                       # one 16th note
+    length = bars * 16 * st                   # 32 s
+    L, R = silence(length + 3), silence(length + 3)
+    chords = [DM, BB, GM, A7]
+    for bar in range(bars):
+        root, arp_base, iv = chords[bar // 2]
+        t0 = bar * 16 * st
+        # triangle bass: a slow tread
+        for s, off, ln in [(0, 0, 6), (6, 0, 2), (8, 0, 6), (14, 12, 2)]:
+            n = tri(mtof(root + off), ln * st * 0.92, 0.95, release=0.03)
+            place(L, R, n, t0 + s * st)
+        # pulse arpeggio with a dotted echo on the other side
+        for k, tone in enumerate([0, 1, 2, 3, 2, 1, 2, 1]):
+            n = pulse(mtof(arp_base + iv[tone]), 1.7 * st, 0.25, 0.20, decay=0.14, sustain=0.0)
+            place(L, R, n, t0 + 2 * k * st, pan=0.35)
+            place(L, R, n, t0 + (2 * k + 3) * st, pan=-0.35, gain=0.4)
+        # percussion: low thump, dry tick, a soft metallic hit
+        place(L, R, tri(lambda t: 38 + 90 * np.exp(-t / 0.035), 0.2, 1.0, decay=0.07, levels=16), t0)
+        if bar % 2:
+            place(L, R, tri(lambda t: 38 + 90 * np.exp(-t / 0.035), 0.2, 0.7, decay=0.07, levels=16), t0 + 10 * st)
+        place(L, R, noise(9000, 0.14, False, 0.38, decay=0.04), t0 + 8 * st)
+        for s in (4, 12):
+            place(L, R, noise(15000, 0.04, True, 0.16, decay=0.012), t0 + s * st)
+    # lead: a sparse dirge on a thin 12.5% pulse
+    phrase = [
+        (0, 69, 8), (8, 74, 8), (16, 72, 4), (20, 69, 12),
+        (32, 74, 8), (40, 72, 4), (44, 70, 4), (48, 65, 14),
+        (64, 67, 8), (72, 70, 8), (80, 74, 14),
+        (96, 76, 6), (102, 74, 2), (104, 73, 8), (112, 69, 8), (120, 73, 4),
+    ]
+    for s, m, ln in phrase:
+        n = pulse(vib(mtof(m)), ln * st * 0.95, 0.125, 0.5, decay=1.2, sustain=0.55, release=0.06)
+        place(L, R, n, s * st, pan=-0.1)
+    # a low wind swell before the loop point
+    place(L, R, noise(lambda t: 2600 - 900 * t, 2.2, False, 0.22, attack=2.0), length - 2.2)
+    write('music_sanctum', loop(L, R, length), 0.55, looping=True)
+
+
+def music_battle():
+    bpm, bars = 128, 16
+    st = 60.0 / bpm / 4
+    length = bars * 16 * st                   # 30 s
+    L, R = silence(length + 3), silence(length + 3)
+    chords = [DM, DM, BB, A7]
+    kick = lambda t: 40 + 100 * np.exp(-t / 0.03)
+    for bar in range(bars):
+        root, arp_base, iv = chords[bar % 4]
+        t0 = bar * 16 * st
+        # driving triangle eighths
+        for k, off in enumerate([0, 0, 12, 0, 0, 0, 12, 0]):
+            place(L, R, tri(mtof(root + off), 1.6 * st, 0.95, release=0.02), t0 + 2 * k * st)
+        # drums: kick, snare, hats; a stutter on the turnaround
+        kicks = [0, 8] + ([10] if bar % 4 == 3 else [6] if bar % 2 else [])
+        for s in kicks:
+            place(L, R, tri(kick, 0.14, 1.0, decay=0.06, levels=16), t0 + s * st)
+        for s in (4, 12):
+            place(L, R, noise(8500, 0.14, False, 0.85, decay=0.045), t0 + s * st)
+            place(L, R, tri(190, 0.05, 0.4, decay=0.03), t0 + s * st)
+        for s in range(0, 16, 2):
+            place(L, R, noise(15000, 0.04, True, 0.26 if s % 4 == 0 else 0.15, decay=0.012), t0 + s * st)
+        # 16th pulse arpeggio, echoed
+        for k, tone in enumerate([0, 1, 2, 3, 2, 1, 2, 3, 0, 1, 2, 3, 2, 1, 3, 2]):
+            n = pulse(mtof(arp_base + iv[tone]), 0.95 * st, 0.25, 0.15, decay=0.05)
+            place(L, R, n, t0 + k * st, pan=0.3)
+            place(L, R, n, t0 + (k + 3) * st, pan=-0.3, gain=0.35)
+    # lead riff over the four-bar loop of chords; the first pass is left bare
+    riff = [
+        [(0, 74, 3), (4, 74, 2), (6, 77, 2), (8, 76, 3), (12, 74, 2), (14, 72, 2)],
+        [(0, 74, 3), (4, 74, 2), (6, 77, 2), (8, 81, 4), (12, 79, 2), (14, 77, 2)],
+        [(0, 74, 3), (4, 72, 2), (6, 70, 2), (8, 72, 3), (12, 70, 2), (14, 65, 2)],
+        [(0, 73, 3), (4, 76, 2), (6, 73, 2), (8, 69, 4), (12, 73, 2), (14, 76, 2)],
+    ]
+    for bar in range(4, bars):
+        for s, m, ln in riff[bar % 4]:
+            n = pulse(mtof(m), ln * st * 0.9, 0.125 if bar < 12 else 0.5, 0.5, decay=0.3, sustain=0.5, release=0.02)
+            place(L, R, n, (bar * 16 + s) * st, pan=-0.1)
+    write('music_battle', loop(L, R, length), 0.55, looping=True)
+
+
+def stinger_victory():
+    st = 60.0 / 100 / 4
+    L, R = silence(7), silence(7)
+    lead = [(0, 62, 1), (1, 65, 1), (2, 69, 1), (3, 74, 1), (4, 77, 2), (6, 74, 2), (8, 78, 8)]   # F# at the end: D major
+    for s, m, ln in lead:
+        place(L, R, pulse(mtof(m), ln * st, 0.25, 0.6, decay=0.5 if ln > 2 else 0, sustain=0.5, release=0.03), s * st, pan=-0.1)
+    for s, m, ln in [(8, 62, 10), (8, 69, 10)]:
+        place(L, R, pulse(mtof(m), ln * st, 0.5, 0.28, decay=0.8, sustain=0.4, release=0.05), s * st, pan=0.2)
+    place(L, R, tri(mtof(38), 8 * st, 1.0), 0)
+    place(L, R, tri(mtof(38), 10 * st, 1.0, release=0.1), 8 * st)
+    place(L, R, tri(mtof(50), 8 * st, 0.6), 8 * st)
+    place(L, R, noise(lambda t: 8000 * np.exp(-t / 0.4) + 800, 0.9, False, 0.5, decay=0.3), 8 * st)
+    write('music_victory', cut(L, R, 3.1), 0.52, fade_out=0.3)
+
+
+def stinger_defeat():
+    st = 60.0 / 50 / 4
+    L, R = silence(10), silence(10)
+    lead = [(0, 74, 4), (4, 72, 4), (8, 70, 4), (12, 69, 10)]
+    for s, m, ln in lead:
+        f = lambda t, m=m, ln=ln: mtof(m) * np.where(t > ln * st * 0.55, 1 - 0.45 * (t - ln * st * 0.55) / (ln * st * 0.45 + 1e-9), 1.0)
+        place(L, R, pulse(f, ln * st, 0.125, 0.55, decay=1.0, sustain=0.5, release=0.1), s * st, pan=-0.1)
+    for s, m, ln in [(0, 38, 8), (8, 34, 8), (16, 33, 12)]:
+        place(L, R, tri(mtof(m), ln * st, 1.0, release=0.1), s * st)
+    place(L, R, noise(lambda t: 1800 * np.exp(-t / 1.6) + 250, 5.5, False, 0.4, attack=0.3, decay=2.5, sustain=0.0), 0.3)
+    place(L, R, pulse(lambda t: 220 * 2 ** (-t / 0.9) + 28, 4.0, 0.5, 0.45, decay=2.2, sustain=0.0, release=0.4), 3.5, pan=0.2)
+    write('music_defeat', cut(L, R, 8.7), 0.35, fade_out=0.4)
+
+
+# ---------------------------------------------------------------- effects
+def mix(dur, *parts):
+    buf = silence(dur)
+    for src, at, *g in parts:
+        add_at(buf, src, at, g[0] if g else 1.0)
+    return buf
+
+
+def sfx():
+    write('sfx_ui_click', pulse(880, 0.04, 0.5, 1.0, decay=0.012, release=0.01), 0.32)
+    write('sfx_ui_confirm', mix(0.2, (pulse(440, 0.07, 0.25, 1.0), 0), (pulse(660, 0.12, 0.25, 1.0, decay=0.07), 0.07)), 0.42)
+    write('sfx_ui_error', mix(0.4, (pulse(147, 0.12, 0.5, 1.0), 0), (pulse(110, 0.24, 0.5, 1.0, decay=0.2), 0.13),
+                              (noise(3000, 0.3, True, 0.25, decay=0.1), 0.0)), 0.5)
+
+    write('sfx_tower_shot', mix(0.14,
+          (noise(lambda t: np.maximum(1500, 9000 - 30000 * t), 0.12, False, 0.9, decay=0.035), 0),
+          (pulse(lambda t: 70 + 330 * np.exp(-t / 0.05), 0.1, 0.25, 0.6, decay=0.04), 0)), 0.4)
+    write('sfx_tower_beam', mix(0.45,
+          (pulse(lambda t: np.where(t < 0.18, 300 + 8333 * t, 1800 - 6500 * (t - 0.18)), 0.4, 0.125, 0.7, release=0.1), 0),
+          (tri(70, 0.4, 0.6, release=0.1), 0)), 0.7)
+    write('sfx_tower_flame', mix(0.8,
+          (noise(lambda t: 5200 - 3000 * t, 0.7, False, 0.9, attack=0.08, decay=0.5, sustain=0.1), 0),
+          (tri(60, 0.5, 0.4, decay=0.3), 0)), 0.3)
+    zaps = [(pulse(lambda t, a=a: a * 2 ** (-t / 0.05), 0.09, 0.25, 0.8, decay=0.05), 0.09 * i) for i, a in enumerate([2400, 1900, 2200, 1500])]
+    write('sfx_tower_chain', mix(0.55, *zaps, (noise(12000, 0.4, True, 0.22, decay=0.12), 0.0)), 0.65)
+    write('sfx_tower_mortar', mix(0.5,
+          (tri(lambda t: 40 + 110 * np.exp(-t / 0.05), 0.3, 1.0, decay=0.12), 0),
+          (noise(4000, 0.2, False, 0.6, decay=0.06), 0),
+          (pulse(lambda t: 1000 - 1800 * t, 0.4, 0.125, 0.25, release=0.1), 0.05)), 0.61)
+
+    write('sfx_explosion', mix(1.2,
+          (noise(lambda t: 12000 * np.exp(-t / 0.5) + 400, 1.1, False, 1.0, decay=0.45), 0),
+          (tri(lambda t: 80 * np.exp(-t / 0.4) + 28, 0.9, 0.9, decay=0.4), 0)), 0.62)
+    write('sfx_orbital_strike', mix(2.5,
+          (tri(lambda t: 55 * 2 ** (-t / 1.2) + 22, 2.2, 1.0, decay=1.0), 0),
+          (noise(lambda t: 10000 * np.exp(-t / 0.7) + 300, 2.2, False, 0.9, decay=1.0), 0),
+          (pulse(lambda t: 1800 * np.exp(-t * 2.2) + 90, 1.2, 0.125, 0.4, decay=0.5), 0)), 0.77)
+    write('sfx_strike_mark', mix(0.45, *[(pulse(f, 0.08, 0.25, 0.9, decay=0.05), 0.11 * i) for i, f in enumerate([880, 880, 1318])]), 0.68)
+
+    write('sfx_enemy_die', mix(0.3,
+          (pulse(lambda t: 700 * np.exp(-t / 0.1) + 90, 0.25, 0.25, 0.8, decay=0.1), 0),
+          (noise(6000, 0.12, True, 0.5, decay=0.04), 0)), 0.85)
+    steps = [(mtof(m), 0.12 * i) for i, m in enumerate([69, 65, 62, 57, 50])]
+    write('sfx_boss_die', mix(1.6,
+          (noise(lambda t: 9000 * np.exp(-t / 0.5) + 300, 1.4, False, 0.8, decay=0.55), 0),
+          (tri(lambda t: 30 + 170 * np.exp(-t / 0.3), 1.2, 1.0, decay=0.5), 0),
+          *[(pulse(f, 0.12, 0.5, 0.5, decay=0.08), at) for f, at in steps]), 0.84)
+    write('sfx_enemy_leak', mix(0.55,
+          (pulse(110, 0.18, 0.5, 0.9), 0), (pulse(82, 0.32, 0.5, 0.9, decay=0.25), 0.19),
+          (noise(2500, 0.4, True, 0.35, decay=0.2), 0)), 0.38)
+    write('sfx_tower_break', mix(0.55,
+          (noise(lambda t: 7000 * np.exp(-t / 0.2) + 500, 0.5, False, 0.9, decay=0.15), 0),
+          *[(pulse(f, 0.08, 0.25, 0.5), 0.08 * i) for i, f in enumerate([523, 392, 262, 131])]), 0.5)
+    write('sfx_tower_repair', mix(0.4,
+          *[(pulse(f, 0.08, 0.25, 0.8, decay=0.05), 0.07 * i) for i, f in enumerate([392, 523, 659])],
+          (tri(196, 0.28, 0.6, decay=0.2), 0)), 0.8)
+    write('sfx_citadel_hit', mix(0.6,
+          (tri(lambda t: 35 + 90 * np.exp(-t / 0.06), 0.55, 1.0, decay=0.25), 0),
+          (noise(3000, 0.3, False, 0.7, decay=0.1), 0)), 0.72)
+    falls = [(mtof(m), 0.22 * i) for i, m in enumerate([62, 57, 53, 50, 45, 38])]
+    write('sfx_citadel_fall', mix(2.6,
+          (noise(lambda t: 6000 * np.exp(-t / 0.8) + 300, 2.2, False, 0.9, decay=1.0), 0),
+          (tri(lambda t: np.maximum(24, 120 * 0.5 ** (t / 0.7)), 2.4, 1.0, decay=1.2), 0),
+          *[(pulse(f, 0.22, 0.5, 0.5, decay=0.15), at) for f, at in falls]), 0.6)
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    music_sanctum()
+    music_battle()
+    stinger_victory()
+    stinger_defeat()
+    sfx()
+    print('Generated', len(list(OUT.glob('*.wav'))), 'assets')
+    for p in sorted(OUT.glob('*.wav')):
+        print(p.name, round(p.stat().st_size / 1024), 'KB')
+
+
+if __name__ == '__main__':
+    main()

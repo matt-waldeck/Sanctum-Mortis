@@ -60,7 +60,7 @@ sanctum-mortis/
 |---|---|---|
 | `README.md` | no | How to run, play and deploy. |
 | `CHANGELOG.md` | no | What changed in each version. |
-| `tools/generate_audio.py` | no | Optional NumPy-based generator for the current original WAV set; not used at runtime or in the Docker image. |
+| `tools/generate_audio.py` | no | Optional NumPy-based chiptune generator (pulse, triangle and noise channels) for the whole WAV set; not used at runtime or in the Docker image. |
 | `LICENSE` | no | GNU GPL version 3. |
 | `.github/workflows/docker-publish.yml` | no | GitHub Action that runs the tests, then builds and publishes the Docker image (on `main`, a nightly schedule and `v*.*.*` tags; pull requests run the tests and a build without publishing). |
 | `Dockerfile` | n/a | `python:3.13-slim`; copies `server/` and `static/`; makes `/app` readable; runs as user `sanctum`; port 8080; health check on `/healthz`; starts `python -m server`. |
@@ -114,7 +114,7 @@ All but the login screen were captured before the rename; none of them show the 
 | `towers.js` | yes | Tower art. | `SM.Towers.draw(g, kind, x, y, ranks, angle, owner, time, broken, biome)` (x, y in tile units, ranks `[speed, power, range]`), `canvas(kind, opts)`, `kinds`. One painter per kind in `HEADS`; `ANIM` gives frames and speed; aiming kinds are in `AIMS`. Baked and cached per kind, owner, facing, barrels, frame, ranks and biome. |
 | `units.js` | yes | Enemy and troop art. | `SM.Units.draw(g, kind, x, y, angle, time, id, owner, fit)`, `bar(g, x, y, hp, big)`, `status(g, x, y, flags, time, id)`, `canvas`, lists `enemies` and `troops`. One painter per kind in `PAINT`; `BIG` kinds are 32 px, the rest 16. Baked per kind, owner, facing and walk frame. |
 | `effects.js` | yes | Effects, overlays and the in-world bitmap font. | One function per effect, all in tile units and all in solid palette pixels: `shot`, `beam`, `flame`, `lob`, `chain`, `boom`, `mark`, `die`, `pulse`, `fall`, `hit`, `flash`; overlays `range`, `ringAt`, `line`, `drawClaims`, `citadelLabel`; text `text`, `textPx`, `textWidth`, `GLYPHS` (3 x 5, capitals). Effects take `k` from 0 to 1 and fade by dithering. |
-| `audio/*.wav` | yes | Original local audio assets. | Two looping music beds, victory/defeat cues and 18 UI/gameplay effects. Filenames are served via `AUDIO_ASSETS` in `server/web.py`. |
+| `audio/*.wav` | yes | Original local chiptune assets. | Two looping music beds (D minor, dark and sparse), victory/defeat cues and 18 UI/gameplay effects; mono effects, stereo music. Filenames are served via `AUDIO_ASSETS` in `server/web.py`. |
 
 ## `tests/` (standard library `unittest`)
 
