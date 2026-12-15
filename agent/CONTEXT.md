@@ -4,7 +4,7 @@ Read this first when picking the project up, whether you are a person or an AI
 assistant. [MANIFEST.md](MANIFEST.md) says what each file is. [README.md](../README.md)
 is for people running and playing the game.
 
-State described here: 14 December 2026, version 2.0.0 (see `CHANGELOG.md`).
+State described here: 15 December 2026, version 2.0.0 (in progress) (see `CHANGELOG.md`).
 
 ---
 
@@ -77,6 +77,12 @@ The owner did not specify these. They are open to change.
   (Phrygian-dominant A major chord for the pull home); victory ends on a D major chord, defeat is a slow descent. The owner's brief was "dark, simple,
   gritty". Effect loudness is matched to the v1 set (within about 1 dB RMS) so the per-event volumes in `audio.js` still balance.
   Checked: 94 tests; all 22 files decode in headless Chromium.
+- **v2.0.0 network efficiency pass (after step 8, still 2.0.0).** Protocol 7. `Room._compact` in `lobby.py` strips unchanged `towers` (compared without the facing),
+  `players`, `curses` and `costMult` from each broadcast, and sends turret facings as `aim`; `app.js` `onState` carries the old values
+  forward. `web.py` negotiates `permessage-deflate` with no context takeover and compresses each broadcast once; static files get ETags
+  and gzip. Measured on a replayed 4-player PvP match to wave 60: 0.69 GB per hour before, 0.22 changed-only, 0.066 with compression.
+  A spatial index for `_area` was tried and removed: identical results, about 5% faster, not worth the code (section 11).
+  Checked: 101 tests; a real two-player game in headless Chromium (which negotiates compression).
 - **v2.0.0 release (graphics rework step 8).** Version bumped to 2.0.0; the protocol stays at 6. The README screenshots are retaken by
   `tools/take_screenshots.py`, which runs a throw-away server with the game clock sped up (in that script's own process only).
 - Checked (original audio build): all 85 unit/network tests; JavaScript syntax; a headless Chromium audio-manager smoke test (audio context running, all 22 buffers decoded, music started, three controls present); static audio whitelist completeness. Docker itself could not be built in the assistant environment because the Docker CLI was unavailable.
@@ -308,7 +314,8 @@ values), read it in `generate` / `_try_generate`, add a row next to
 JSON text frames over one WebSocket at `/ws`. Every message has a type in `t`.
 Client and server ship together. The only version check is `content.PROTOCOL`, sent in `welcome` as `protocol`;
 `app.js` has a matching `const PROTOCOL` and shows a red banner (`#stale`) if they differ. **Bump both when a
-message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py` checks they agree.
+message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py` checks they agree. The protocol is 7 since the v2.0.0 efficiency pass
+(changed-only `state`, below). Connections negotiate `permessage-deflate` when the browser offers it; that is transparent to the messages.
 
 ### Client to server
 
@@ -351,6 +358,14 @@ message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py`
 `time`, `phase`, `mode`, `difficulty`, `wave`, `countdown`, `lives`, `incoming`,
 `players` (`{name, req, online, cd, kills, colour}`), `curses` (ids of the active curses, only present when there are any), and three positional lists.
 **The client reads these by index, so change both sides together.**
+
+**Changed-only (protocol 7).** The server remembers what it last broadcast in the room (`Room._sent`, `Room._aim`) and leaves out
+`towers`, `players`, `curses` and `costMult` while they are unchanged; `towers` is compared without the `angle` entry. When only
+facings changed, the message has `aim`: `[[towerId, octant], ...]`, where the angle is `octant * PI / 4` (the sprites snap to eight
+directions, so this loses nothing). `onState` in `app.js` copies any missing key from the previous state and applies `aim` to the
+tower list. The first state after `start`, and the state sent to someone joining or reconnecting, always carry everything. Anything
+that reads raw `state` messages (tests, tools) must merge them the same way; see `Client.merge` in `tests/test_net.py`. A new key
+that rarely changes can be added to the tuple in `Room._compact` and to `onState`.
 
 | List | Entry |
 |---|---|
@@ -612,20 +627,20 @@ of this.
 
 ## 11. Performance
 
-Measured on the development machine over three bot games with 6 players:
+Measured on the development machine:
 
-- Tick: 0.22 ms average, 9.3 ms worst, against a 50 ms budget.
-- Peak 163 enemies and 132 towers.
-- Largest sampled `state` message about 11.5 KB, so roughly 120 KB/s per client at
-  worst, uncompressed.
+- Tick: 0.16 ms average and 7 ms worst in a 4-player PvP bot match to wave 60 (111 towers, about 18 enemies at a time), and 0.9 ms average
+  in a stress run with 184 towers and hundreds of troops sent, against a 50 ms budget. About 80% of the tick is `_area` and target
+  picking. A spatial index was tried during the v2.0.0 efficiency pass: identical results, about 5% faster, so it was removed. If it ever matters, the cheaper
+  idea is to make a tower with no target re-check every few ticks, which would change timing slightly and so the balance numbers.
+- Bandwidth, 4-player PvP to wave 60 (46 minutes, 4 clients): the full-state protocol used 529 MB (0.69 GB an hour); changed-only
+  state used 0.22 GB an hour; with permessage-deflate 0.066 GB an hour. Average state message 4.8 KB before, 1.5 KB after, before
+  compression. Encoding plus compression cost about 0.4% of a core.
+- The server log has the real numbers on your host: each battle ends with a line giving average and worst work per tick and kilobytes of
+  state sent; each connection logs what it was sent when it closes; and a tick over 30 ms is logged as a warning.
 
-Endless mode, bot games to wave 33 to 50 on large maps (6 players): peak 217 enemies
-and 246 towers, worst tick 14.5 ms. The enemy count is capped by `ENDLESS_COUNT_CAP`,
-but tower count is limited only by free tiles and money.
-
-Many concurrent rooms were not load-tested. Everything shares one CPU core. The
-obvious costs if it becomes a problem: `_area` scans every enemy for every tower,
-and `state` is a full snapshot each time.
+Many concurrent rooms were not load-tested. Everything shares one CPU core. A room costs a few percent of that core at the busiest
+moments and a few KB per second of bandwidth per player after compression.
 
 ---
 

@@ -1,11 +1,11 @@
 # Changelog
 
-## 2.0.0 - 14 December 2026
+## 2.0.0 (in progress)
 
 The pixel-art release. Everything you see and hear is new: the battlefield, towers, enemies, effects, interface and sound are drawn
-and synthesised in code, in one dark pixel style, with no image or audio files made outside the project. Game rules, balance, the
-network protocol (still 6) and the server's behaviour are unchanged, so v1.3 and v2.0 behave the same in play.
-
+and synthesised in code, in one dark pixel style, with no image or audio files made outside the project. Game rules and
+balance are unchanged, so 1.3 and 2.0 play the same. The network protocol moves from 6 to 7 (see the efficiency item below), and
+the server sends far less data.
 
 - **Pixel renderer foundation (step 1 of the graphics rework).** The battlefield is now drawn into a fixed low-resolution buffer,
   16 pixels per tile, and scaled up to the screen without smoothing. The scale is the largest whole number that fills at least
@@ -60,6 +60,31 @@ network protocol (still 6) and the server's behaviour are unchanged, so v1.3 and
 - **New screenshots (step 8).** All five README pictures are retaken with the pixel renderer, interface and chiptune-era HUD, by the new
   `tools/take_screenshots.py` (headless Chromium, a two-player campaign with a simple tower placer, and a sped-up game clock that
   applies to that script only). The version is now 2.0.0.
+- **Network efficiency.** A 4-player PvP battle to wave 60 used about 0.69 GB an hour across the four players; it now uses about 0.07 GB
+  (measured by replaying the same bot match through the real WebSocket code). **The protocol is now 7** (it was 6 in 1.3.0), so a browser
+  tab left open on an older build shows the red "reload" banner until refreshed. The pieces:
+  - **Changed-only state.** The server used to send every player the whole battle state 10 times a second, and about 70% of it was the
+    tower list, which almost never changes. Now `towers` is sent only when a tower is built, upgraded, sold, broken, repaired or has its
+    targeting changed, and `players`, `curses` and `costMult` only when they change. Turret facings travel as a small `aim` list of
+    `[tower id, octant]` for the turrets that turned (the sprites only have eight directions, so nothing visible is lost). The client
+    keeps the last value of whatever was left out. Anyone joining or reconnecting still gets the whole state first. Average state
+    message: 4.8 KB down to 1.5 KB.
+  - **WebSocket compression.** The server now negotiates `permessage-deflate` (RFC 7692) with no context takeover, so a broadcast is
+    compressed once and the same bytes go to every player in the room. It also accepts compressed messages from clients, with the same
+    size limit applied after inflating. Clients that do not ask for it get plain frames. With both changes, state traffic is about 10%
+    of what it was. If a reverse proxy strips `Sec-WebSocket-Extensions` the game still works, at about 0.22 GB an hour.
+  - **Cheaper page loads.** Static files now carry an `ETag`, so a reload revalidates with a 304 instead of downloading the scripts, fonts
+    and 6.7 MB of audio again, and text files are served gzipped to browsers that accept it.
+  - **Server log.** Each battle now ends with a line giving the number of ticks, average and worst work per tick, and the kilobytes of
+    state sent; each connection logs how much it was sent when it closes; a tick that takes more than 30 ms of its 50 ms budget is logged
+    (at most once every ten seconds per room), with the wave, enemy count and tower count, so a real CPU spike can be traced.
+  - **Faster unmasking** of incoming WebSocket messages (whole message at a time instead of byte by byte).
+  - **Looked at and left alone: combat code.** A spatial index for tower and splash range checks gave identical results but only
+    about 5% less tick time even in a stress run with hundreds of troops (a tick costs 0.2 to 0.9 ms against a 50 ms budget), so it
+    was not kept.
+  - Tests: 101 (was 94). New tests cover changed-only state, joining mid-battle, compression in both directions, oversized compressed
+    input, ETag and gzip, extension negotiation and unmasking. The test client now merges state the way `app.js` does.
+  - `tools/take_screenshots.py` merges changed-only state too, and the screenshots were retaken after this work.
 
 ## 1.3.0
 

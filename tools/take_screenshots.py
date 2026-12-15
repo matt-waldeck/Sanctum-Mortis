@@ -39,6 +39,9 @@ class Player:
         if msg.get("t") == "start":
             self.map = msg["map"]
         elif msg.get("t") == "state":
+            for key in ("towers", "players"):  # the server leaves out what has not changed
+                if key not in msg and self.state:
+                    msg[key] = self.state[key]
             self.state = msg
 
     state = None

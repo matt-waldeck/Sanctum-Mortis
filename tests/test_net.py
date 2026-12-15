@@ -3,37 +3,63 @@ import asyncio
 import base64
 import json
 import os
+import gzip
 import struct
 import unittest
+import zlib
 from pathlib import Path
 
 from server import __version__
 from server import content as C
 from server.lobby import Lobby
-from server.web import Server, accept_key
+from server.web import Server, accept_key, negotiate_deflate, unmask
 
 
 class Client:
     @classmethod
-    async def open(cls, port, name=None):
+    async def open(cls, port, name=None, deflate=False):
         self = cls()
+        self.deflate, self.packed_frames, self.state = deflate, 0, None
         self.reader, self.writer = await asyncio.open_connection("127.0.0.1", port)
         key = base64.b64encode(os.urandom(16)).decode()
+        offer = "Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits\r\n" if deflate else ""
         self.writer.write((f"GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                           f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+                           f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n{offer}\r\n").encode())
         head = await self.reader.readuntil(b"\r\n\r\n")
         assert b"101" in head and accept_key(key).encode() in head
+        self.negotiated = b"permessage-deflate" in head
+        if deflate:
+            assert b"server_no_context_takeover" in head and b"client_no_context_takeover" in head
+        else:
+            assert not self.negotiated
         if name:
             self.send(t="hello", name=name)
         return self
 
-    def send_raw(self, payload, opcode=1):
+    def send_raw(self, payload, opcode=1, pack=False):
+        flag = 0x40 if pack else 0
+        if pack:
+            packer = zlib.compressobj(6, zlib.DEFLATED, -15)
+            payload = (packer.compress(payload) + packer.flush(zlib.Z_SYNC_FLUSH))[:-4]
         mask, n = os.urandom(4), len(payload)
-        head = bytes([0x80 | opcode, 0x80 | n]) if n < 126 else bytes([0x80 | opcode, 0xFE]) + struct.pack("!H", n)
+        head = bytes([0x80 | flag | opcode, 0x80 | n]) if n < 126 else bytes([0x80 | flag | opcode, 0xFE]) + struct.pack("!H", n)
         self.writer.write(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
 
     def send(self, **msg):
-        self.send_raw(json.dumps(msg).encode())
+        self.send_raw(json.dumps(msg).encode(), pack=self.deflate)
+
+    def merge(self, msg):
+        """Fill in what the server left out of a state, as app.js does; msg["sent"] lists what actually arrived."""
+        msg["sent"] = sorted(msg)
+        if self.state:
+            for key in ("towers", "players", "curses", "costMult"):
+                if key not in msg and key in self.state:
+                    msg[key] = self.state[key]
+        for tid, octant in msg.get("aim", []):
+            for t in msg["towers"]:
+                if t[0] == tid:
+                    t[8] = octant * 3.141592653589793 / 4
+        self.state = msg
 
     async def frame(self):
         b1, b2 = await self.reader.readexactly(2)
@@ -42,7 +68,11 @@ class Client:
             n = struct.unpack("!H", await self.reader.readexactly(2))[0]
         elif n == 127:
             n = struct.unpack("!Q", await self.reader.readexactly(8))[0]
-        return b1 & 0x0F, await self.reader.readexactly(n)
+        data = await self.reader.readexactly(n)
+        if b1 & 0x40:  # RSV1: a deflated message
+            self.packed_frames += 1
+            data = zlib.decompressobj(-15).decompress(data + b"\x00\x00\xff\xff")
+        return b1 & 0x0F, data
 
     async def expect(self, kind, where=lambda m: True):
         async def find():
@@ -50,6 +80,8 @@ class Client:
                 opcode, data = await self.frame()
                 if opcode == 1:
                     msg = json.loads(data)
+                    if msg["t"] == "state":
+                        self.merge(msg)
                     if msg["t"] == kind and where(msg):
                         return msg
         return await asyncio.wait_for(find(), 5)
@@ -73,16 +105,16 @@ class NetTests(unittest.IsolatedAsyncioTestCase):
             room.stop()
         self.server.close()
 
-    async def client(self, name=None):
-        c = await Client.open(self.port, name)
+    async def client(self, name=None, deflate=False):
+        c = await Client.open(self.port, name, deflate)
         self.clients.append(c)
         if name:
             await c.expect("welcome")
         return c
 
-    async def http(self, path):
+    async def http(self, path, headers=""):
         reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
-        writer.write(f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+        writer.write(f"GET {path} HTTP/1.1\r\nHost: x\r\n{headers}\r\n".encode())
         data = await reader.read()
         writer.close()
         return data
@@ -425,6 +457,97 @@ class NetTests(unittest.IsolatedAsyncioTestCase):
         c.send_raw(b"hi", opcode=9)
         self.assertEqual(await asyncio.wait_for(c.frame(), 5), (10, b"hi"))
 
+    async def test_snapshots_carry_only_what_changed(self):
+        ann = await self.client("Ann")
+        ann.send(t="create")
+        await ann.expect("room")
+        ann.send(t="start", difficulty="veteran")
+        tiles = (await ann.expect("start"))["map"]["tiles"]
+        first = await ann.expect("state")
+        for key in ("towers", "players", "enemies", "events"):
+            self.assertIn(key, first["sent"])
+        quiet = await ann.expect("state", lambda m: "towers" not in m["sent"] and "players" not in m["sent"])
+        self.assertEqual(quiet["towers"], [])  # carried forward by the client, not resent
+        self.assertLess(len(json.dumps({k: quiet[k] for k in quiet["sent"] if k in quiet})), 400)
+
+        x, y = next((x, y) for y, row in enumerate(tiles) for x, c in enumerate(row) if c == ".")
+        ann.send(t="build", kind="sentry", x=x, y=y)
+        built = await ann.expect("state", lambda m: "towers" in m["sent"] and m["towers"])
+        self.assertEqual((built["towers"][0][2], built["towers"][0][3]), (x, y))
+        # A turret that turns is a small `aim` entry, not a new tower list.
+        room = next(iter(self.lobby.rooms.values()))
+        tower = next(iter(room.game.towers.values()))
+        tower.angle = 3.0
+        turned = await ann.expect("state", lambda m: "aim" in m["sent"])
+        self.assertEqual(turned["aim"], [[tower.id, 4]])
+        self.assertNotIn("towers", turned["sent"])
+
+    async def test_a_late_joiner_gets_the_whole_state(self):
+        ann, bob = await self.client("Ann"), await self.client("Bob")
+        ann.send(t="create")
+        room = (await ann.expect("room"))["id"]
+        ann.send(t="start", difficulty="veteran")
+        await ann.expect("start")
+        await ann.expect("state", lambda m: "towers" not in m["sent"])  # ann is already on deltas
+        bob.send(t="join", room=room)
+        await bob.expect("start")
+        joined = await bob.expect("state")
+        for key in ("towers", "players", "enemies"):
+            self.assertIn(key, joined["sent"])
+
+    async def test_websocket_compression(self):
+        ann = await self.client("Ann", deflate=True)
+        self.assertTrue(ann.negotiated)
+        ann.send(t="create")
+        await ann.expect("room")
+        ann.send(t="start", difficulty="veteran")
+        await ann.expect("start")
+        await ann.expect("state")
+        self.assertGreater(ann.packed_frames, 0)       # the welcome, room or state messages were deflated
+        ann.send(t="chat", text="hello from a deflated frame")  # and the server reads deflated input too
+        chat = await ann.expect("chat")
+        self.assertEqual(chat["text"], "hello from a deflated frame")
+        plain = await self.client("Bob")                # a client that did not ask gets plain frames
+        plain.send(t="create")
+        await plain.expect("room")
+        self.assertEqual(plain.packed_frames, 0)
+
+    async def test_websocket_rejects_oversized_deflated_input(self):
+        ann = await self.client("Ann", deflate=True)
+        ann.send_raw(json.dumps({"t": "chat", "text": "x" * 20000}).encode(), pack=True)  # tiny on the wire, huge inflated
+        with self.assertRaises((asyncio.IncompleteReadError, ConnectionError, asyncio.TimeoutError)):
+            await asyncio.wait_for(ann.expect("never"), 3)
+
+    async def test_static_files_revalidate_and_compress(self):
+        plain = await self.http("/app.js")
+        etag = next(l.split(": ", 1)[1] for l in plain.decode("latin-1").split("\r\n") if l.startswith("ETag"))
+        self.assertNotIn(b"Content-Encoding", plain)
+        same = await self.http("/app.js", f"If-None-Match: {etag}\r\n")
+        self.assertTrue(same.startswith(b"HTTP/1.1 304"))
+        self.assertTrue(same.endswith(b"\r\n\r\n"))          # no body
+        packed = await self.http("/app.js", "Accept-Encoding: gzip, deflate\r\n")
+        head, _, body = packed.partition(b"\r\n\r\n")
+        self.assertIn(b"Content-Encoding: gzip", head)
+        self.assertIn(b"Vary: Accept-Encoding", head)
+        self.assertEqual(gzip.decompress(body), plain.partition(b"\r\n\r\n")[2])
+        wav = await self.http("/audio/music_sanctum.wav", "Accept-Encoding: gzip\r\n")
+        self.assertNotIn(b"Content-Encoding", wav)             # audio is already dense
+        self.assertIn(b"ETag", wav)
+        self.assertTrue((await self.http("/audio/music_sanctum.wav", "If-None-Match: " + etag + "\r\n")).startswith(b"HTTP/1.1 200"))
+
+
+class WireTests(unittest.TestCase):
+    def test_extension_offers(self):
+        self.assertTrue(negotiate_deflate("permessage-deflate; client_max_window_bits"))
+        self.assertTrue(negotiate_deflate("x-foo, permessage-deflate; server_no_context_takeover"))
+        self.assertFalse(negotiate_deflate(""))
+        self.assertFalse(negotiate_deflate("permessage-deflate; server_max_window_bits=10"))  # we keep a full window
+        self.assertFalse(negotiate_deflate("permessage-deflate; mystery=1"))
+
+    def test_unmask_matches_the_textbook_loop(self):
+        for n in (0, 1, 3, 4, 5, 125, 4096):
+            data, mask = os.urandom(n), os.urandom(4)
+            self.assertEqual(unmask(data, mask), bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
 
 if __name__ == "__main__":
     unittest.main()

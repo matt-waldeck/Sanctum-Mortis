@@ -101,6 +101,8 @@ Start with [agent/CONTEXT.md](agent/CONTEXT.md) (design, protocol, recipes, know
   WebSocket upgrades on `/ws`. The client switches to `wss://` by itself.
 - There is no per-address rate limit; add one at the proxy.
 - Rooms live in memory, so restarting the container ends all battles.
+- Bandwidth is about 0.07 GB an hour for a 4-player battle (state is sent only when it changes, and compressed). The proxy should pass
+  `Sec-WebSocket-Extensions` through, which most do; without it the game works at about three times that.
 
 ## Adding accounts later
 

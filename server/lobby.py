@@ -3,6 +3,7 @@ import asyncio
 import hmac
 import json
 import logging
+import math
 import time
 
 from . import content as C
@@ -11,6 +12,7 @@ from .game import Game, Rejected
 
 log = logging.getLogger("sanctum-mortis")
 
+SLOW_TICK = 0.03  # seconds of work in one 50 ms tick that are worth a log line
 TICK = 1 / 20
 BROADCAST_EVERY = 2  # ticks, so 10 snapshots per second
 MAX_ROOMS = 50
@@ -96,6 +98,8 @@ class Room:
         self.settings = {"difficulty": "veteran", "mode": "campaign", "map": mapgen.clean_options(None),
                          "privacy": "public", "curses": []}
         self.password = None  # set exactly when privacy is "private"; never sent to clients
+        self._sent, self._aim = {}, {}  # what every client already holds of the battle state (see _compact)
+        self.perf = {"n": 0, "work": 0.0, "worst": 0.0, "bytes": 0, "warned": 0.0}
 
     @property
     def host(self):
@@ -109,8 +113,40 @@ class Room:
 
     def broadcast(self, obj):
         data = json.dumps(obj, separators=(",", ":"))
+        self.perf["bytes"] += len(data) * len(self.members)
         for s in self.members:
             s.conn.send_text(data)
+
+    def _compact(self, snap):
+        """Leave out what every client already has, so a snapshot carries what changed.
+
+        The tower list is most of a snapshot and rarely changes, so it is sent whole when something
+        other than a turret's facing changes and otherwise left out; facings travel as `aim`, a list
+        of [tower id, octant] for the turrets that turned (the sprites only have eight directions).
+        The player list and the fixed battle settings are left out while unchanged. The client keeps
+        the last value of each. Anyone who joins mid-battle is sent the whole state instead.
+        """
+        sent, aim = self._sent, self._aim
+        towers = snap["towers"]
+        octants = {t[0]: round(t[8] / (math.pi / 4)) % 8 for t in towers}
+        shape = [t[:8] + t[9:] for t in towers]  # everything but the facing
+        if sent.get("towers") != shape:
+            sent["towers"] = shape
+            aim.clear()
+            aim.update(octants)
+        else:
+            del snap["towers"]
+            turned = [[tid, o] for tid, o in octants.items() if aim.get(tid) != o]
+            if turned:
+                aim.update(octants)
+                snap["aim"] = turned
+        for key in ("players", "curses", "costMult"):
+            if key in snap:
+                if sent.get(key) == snap[key]:
+                    del snap[key]
+                else:
+                    sent[key] = snap[key]
+        return snap
 
     def info(self):
         return {"t": "room", "id": self.id, "title": self.title, "host": self.host,
@@ -140,8 +176,21 @@ class Room:
                  " ".join(f"{k}={v}" for k, v in self.game.map["options"].items()), ",".join(curses) or "none")
         self.broadcast(self.info())
         self.broadcast({"t": "start", "map": self.game.map})
-        self.broadcast(self.game.snapshot() | {"events": []})
+        self._sent, self._aim = {}, {}
+        self.perf = {"n": 0, "work": 0.0, "worst": 0.0, "bytes": 0, "warned": 0.0}
+        self.broadcast(self._compact(self.game.snapshot() | {"events": []}))
         self.task = asyncio.create_task(self._run(self.game))
+
+    def _note_work(self, game, took):
+        """Keep simple timings for the end-of-battle log line, and flag a tick that eats much of its 50 ms."""
+        p = self.perf
+        p["n"] += 1
+        p["work"] += took
+        p["worst"] = max(p["worst"], took)
+        if took > SLOW_TICK and time.monotonic() - p["warned"] > 10:
+            p["warned"] = time.monotonic()
+            log.warning("room %s: a tick took %.0f ms (wave %s, %s enemies, %s towers, %s players)",
+                        self.id, took * 1000, game.wave, len(game.enemies), len(game.towers), len(self.members))
 
     def stop(self):
         if self.task:
@@ -159,12 +208,17 @@ class Room:
                     next_tick = loop.time()  # the host stalled; do not fast-forward
                 if not self.members:
                     continue  # paused while nobody is watching
+                began = time.perf_counter()
                 game.tick(TICK)
                 n += 1
                 if n % BROADCAST_EVERY == 0 or game.over:
-                    self.broadcast(game.snapshot() | {"events": game.drain_events()})
+                    self.broadcast(self._compact(game.snapshot() | {"events": game.drain_events()}))
+                self._note_work(game, time.perf_counter() - began)
                 if game.over:
-                    log.info("room %s: %s at wave %s", self.id, game.phase, game.wave)
+                    p = self.perf
+                    log.info("room %s: %s at wave %s (%s ticks, %.1f ms average work, %.0f ms worst, %.0f KB of state sent)",
+                             self.id, game.phase, game.wave, p["n"], p["work"] / max(1, p["n"]) * 1000, p["worst"] * 1000,
+                             p["bytes"] / 1024)
                     self.broadcast(self.info())
                     return
         except asyncio.CancelledError:

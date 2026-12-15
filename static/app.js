@@ -10,7 +10,7 @@ const BIOMES = {
   rust:   { ground: "#47281c", speck: "#5e3826", path: "#8a6440", edge: "#2b160f", rock: "#8e5a3c", label: "Rust desert" },
   blight: { ground: "#2b3524", speck: "#3d4a2f", path: "#5f5a3c", edge: "#171e13", rock: "#6c7a4a", label: "Blight marsh" },
 };
-const PROTOCOL = 6; // must match content.PROTOCOL on the server
+const PROTOCOL = 7; // must match content.PROTOCOL on the server
 const SIZE_LABELS = { small: "Small", medium: "Medium", large: "Large" };
 const MODES = { first: "Nearest the citadel", last: "Furthest back", strong: "Toughest" };
 
@@ -280,6 +280,16 @@ function startBattle(m) {
 function onState(s) {
   const now = performance.now();
   if (snap) snapGap = Math.min(300, Math.max(50, snapGap * 0.8 + (now - snapAt) * 0.2));
+  if (snap) {  // the server leaves out what has not changed since the last state; keep it
+    if (!s.towers) s.towers = snap.towers;
+    if (!s.players) s.players = snap.players;
+    if (!s.curses && snap.curses) s.curses = snap.curses;
+    if (!s.costMult && snap.costMult) s.costMult = snap.costMult;
+  }
+  if (s.aim) {  // turrets that turned: [tower id, octant]
+    const byId = new Map(s.towers.map(t => [t[0], t]));
+    for (const [id, octant] of s.aim) { const t = byId.get(id); if (t) t[8] = octant * Math.PI / 4; }
+  }
   prev = snap; snap = s; snapAt = now;
   if (prev) prev.byId = new Map(prev.enemies.map(e => [e[0], e]));
   const terminal = s.phase === "won" || s.phase === "lost";
