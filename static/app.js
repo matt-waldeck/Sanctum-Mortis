@@ -17,6 +17,7 @@ const MODES = { first: "Nearest the citadel", last: "Furthest back", strong: "To
 let ws, content, myName = "", roomPassword = null, room = null, wasIdentified = false, rejoin = null, retries = 0;
 let map = null, terrain = null, snap = null, prev = null, snapAt = 0, snapGap = 100;
 let tab = "towers", troopKind = null;
+let popMoved = null, popFor = null; // where the player dragged the tower panel (null: beside the tower), and for which tower
 let buildKind = null, striking = false, selectedId = null, hover = null, effects = [], flash = 0, shiftDown = false;
 const sigs = {};
 
@@ -392,7 +393,7 @@ function renderSelected() {
   const t = selectedId !== null && towerById(selectedId);
   if (!t) {
     if (selectedId !== null) selectedId = null;
-    $("tower-pop").hidden = true; changed("pop", null);
+    $("tower-pop").hidden = true; changed("pop", null); popFor = popMoved = null;
     if (troopKind && tab === "troops") return renderTroopBox(box, p);
     const kind = buildKind;
     if (changed("sel", ["build", kind])) {
@@ -411,11 +412,12 @@ function renderSelected() {
 // The popup beside a selected tower: current stats, repair, upgrades, targeting and dismantling.
 function renderTowerPop(t, p) {
   const [id, kind, x, y, speed, power, owner, mode, , invested, reach = 0, repairCost = 0] = t, broken = repairCost > 0;
-  const d = content.towers[kind], pop = $("tower-pop");
+  const d = content.towers[kind], pop = $("tower-pop"), docked = towerDocked();
+  if (popFor !== id) { popFor = id; popMoved = null; } // a different tower: back to the default spot
   const noRepairs = (snap.curses || []).includes("unmending");
   const ownerOnline = snap.players.some(q => q.name === owner && q.online);
   const command = owner === myName || (!isPvp() && !ownerOnline);
-  if (changed("pop", [id, speed, power, reach, mode, owner, command, repairCost, p.req >= repairCost, noRepairs, affordable(d, [speed, power, reach], p)])) {
+  if (changed("pop", [id, speed, power, reach, mode, owner, command, repairCost, p.req >= repairCost, noRepairs, affordable(d, [speed, power, reach], p), docked])) {
     const relic = map.tiles[y][x] === "*";
     const stack = el("div", { className: "stack" });
     if (command) {
@@ -438,21 +440,53 @@ function renderTowerPop(t, p) {
         onclick: () => send({ t: "repair", id: selectedId }) }));
     }
     parts.push(el("p", { textContent: statLine(towerStats(kind, speed, power, reach)) }), stack, row);
-    pop.replaceChildren(...parts);
+    if (docked) { $("selected").replaceChildren(el("div", { className: "tower-card" }, ...parts)); pop.replaceChildren(); }
+    else { pop.replaceChildren(...parts); $("selected").replaceChildren(); }
   }
-  pop.hidden = false;
-  positionPop(t);
+  pop.hidden = docked;
+  if (!docked) positionPop(t);
 }
+// Docked panels live in the side panel; floating ones can be dragged. The choice is a setting (Settings, Tower panel), kept in
+// this browser. With no choice yet, small screens start docked, because there the battlefield is too small to cover.
+const DOCK_KEY = "sanctum.towerPanel";
+let dockChoice = null;
+function towerDocked() {
+  if (dockChoice === null) {
+    try { dockChoice = ({ dock: true, float: false })[localStorage.getItem(DOCK_KEY)] ?? null; } catch (e) { /* storage blocked */ }
+  }
+  return dockChoice ?? window.matchMedia("(max-width: 800px)").matches;
+}
+function setDocked(on) {
+  dockChoice = on;
+  try { localStorage.setItem(DOCK_KEY, on ? "dock" : "float"); } catch (e) { /* kept for this visit only */ }
+  popMoved = null; changed("pop", null); refreshSelection();
+}
+$("dock-towers").onchange = e => setDocked(e.target.checked);
+$("tower-pop").addEventListener("pointerdown", e => {
+  if (e.button !== 0 || e.target.closest("button")) return;
+  const pop = e.currentTarget, from = { x: e.clientX, y: e.clientY, left: pop.offsetLeft, top: pop.offsetTop };
+  pop.setPointerCapture(e.pointerId); pop.classList.add("dragging"); e.preventDefault();
+  const move = ev => {
+    popMoved = { left: from.left + ev.clientX - from.x, top: from.top + ev.clientY - from.y };
+    const t = selectedId !== null && towerById(selectedId); if (t) positionPop(t);
+  };
+  const stop = () => {
+    pop.classList.remove("dragging");
+    for (const [type, fn] of [["pointermove", move], ["pointerup", stop], ["pointercancel", stop]]) pop.removeEventListener(type, fn);
+  };
+  pop.addEventListener("pointermove", move); pop.addEventListener("pointerup", stop); pop.addEventListener("pointercancel", stop);
+});
 // Put the popup beside the tower, on whichever side has room, and keep it inside the field.
 function positionPop(t) {
   const pop = $("tower-pop"), field = $("field");
   const w = pop.offsetWidth, h = pop.offsetHeight;
   const cx = canvas.offsetLeft + (t[2] + 0.5) / map.w * canvas.offsetWidth;
   const cy = canvas.offsetTop + (t[3] + 0.5) / map.h * canvas.offsetHeight, gap = tile * 0.9;
-  let left = cx + gap;
+  let left = cx + gap, top = cy - h / 2;
   if (left + w > field.clientWidth - 4) left = cx - gap - w;
-  pop.style.left = `${Math.max(4, left)}px`;
-  pop.style.top = `${Math.max(4, Math.min(field.clientHeight - h - 4, cy - h / 2))}px`;
+  if (popMoved) ({ left, top } = popMoved); // dragged: keep it where the player put it, inside the field
+  pop.style.left = `${Math.max(4, Math.min(field.clientWidth - w - 4, left))}px`;
+  pop.style.top = `${Math.max(4, Math.min(field.clientHeight - h - 4, top))}px`;
 }
 function statLine(s) {
   const out = [];
@@ -589,9 +623,9 @@ $("start").onclick = () => {
 };
 $("again").onclick = () => send({ t: "start" });
 for (const b of document.querySelectorAll(".leave")) b.onclick = () => send({ t: "leave" });
-// Settings: one window, opened from the battle's sidebar or the floating button on the other screens. It holds audio for
-// now; add a <section class="settings-section"> to #settings-dialog for anything else.
-for (const b of document.querySelectorAll(".settings-open")) b.onclick = () => $("settings-dialog").showModal();
+// Settings: one window, opened from the battle's sidebar or the floating button on the other screens. It holds audio and the tower panel
+// choice; add a <section class="settings-section"> to #settings-dialog for anything else.
+for (const b of document.querySelectorAll(".settings-open")) b.onclick = () => { $("dock-towers").checked = towerDocked(); $("settings-dialog").showModal(); };
 $("settings-close").onclick = () => $("settings-dialog").close();
 $("settings-dialog").onclick = e => { if (e.target === $("settings-dialog")) $("settings-dialog").close(); }; // the backdrop
 $("call").onclick = () => send({ t: "call" });
@@ -676,7 +710,7 @@ canvas.onpointerdown = e => {
   if (striking) { send({ t: "strike", x: p.x, y: p.y }); striking = false; }
   else {
     const t = snap.towers.find(t => t[2] === x && t[3] === y);
-    if (t) { selectedId = t[0]; buildKind = null; }
+    if (t) { selectedId = t[0]; buildKind = null; popMoved = null; }
     else if (buildKind) {
       send({ t: "build", kind: buildKind, x, y });
       if (!e.shiftKey) buildKind = null;

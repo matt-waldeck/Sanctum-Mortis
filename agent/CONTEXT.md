@@ -77,6 +77,15 @@ The owner did not specify these. They are open to change.
   (Phrygian-dominant A major chord for the pull home); victory ends on a D major chord, defeat is a slow descent. The owner's brief was "dark, simple,
   gritty". Effect loudness is matched to the v1 set (within about 1 dB RMS) so the per-event volumes in `audio.js` still balance.
   Checked: 94 tests; all 22 files decode in headless Chromium.
+- **v2.0.0 tower panel and side panel (after step 8, still 2.0.0).** The panel for the selected tower (stats, upgrades, repair, targeting,
+  dismantle) is one `tower-card` that is either floating (`#tower-pop`: draggable by any non-button part, kept inside `#field`, back to its
+  default spot beside the tower whenever a tower is clicked or a different one is selected: `popMoved`/`popFor` in `app.js`) or docked into
+  the side panel (`#selected`). The choice is the "Dock it in the side panel" checkbox in Settings (`#dock-towers`), kept in
+  `localStorage` (`sanctum.towerPanel`, with an in-memory fallback if storage is blocked); with no stored choice, screens up to 800 px wide
+  start docked, where it sits right under the battlefield. Side panel layout: `#allies` is the first child of `#game-chat`, so players and
+  chat are one block at the foot (`margin-top: auto`, `flex: none`); `#selected` (build description or docked panel) takes whatever room is
+  left above it (`min-height: 0; overflow-y: auto`), so nothing above the player list can push it. Keep it that way: the player list moving
+  when a tower is clicked was a reported annoyance.
 - **v2.0.0 network efficiency pass (after step 8, still 2.0.0).** Protocol 7. `Room._compact` in `lobby.py` strips unchanged `towers` (compared without the facing),
   `players`, `curses` and `costMult` from each broadcast, and sends turret facings as `aim`; `app.js` `onState` carries the old values
   forward. `web.py` negotiates `permessage-deflate` with no context takeover and compresses each broadcast once; static files get ETags

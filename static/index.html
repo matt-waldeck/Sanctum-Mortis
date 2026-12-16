@@ -130,7 +130,7 @@
   <main>
     <div id="field">
       <canvas id="canvas" aria-label="Battlefield"></canvas>
-      <div id="tower-pop" hidden></div>
+      <div id="tower-pop" class="tower-card" hidden title="Drag to move"></div>
       <div id="end" class="panel" hidden>
         <h2 id="end-title"></h2>
         <p id="end-text"></p>
@@ -150,8 +150,8 @@
       <div id="armoury"></div>
       <button id="strike"></button>
       <div id="selected" class="box"></div>
-      <div id="allies" class="box"></div>
       <div id="game-chat">
+        <div id="allies" class="box"></div>
         <div id="chat">
           <div id="chat-log" aria-live="polite"></div>
           <form id="chat-form"><input id="chat-input" maxlength="200" placeholder="Vox message (Enter)" autocomplete="off"></form>
@@ -210,6 +210,11 @@
     <label for="audio-sfx"><span>Effects</span><output id="audio-sfx-value">72%</output></label>
     <input id="audio-sfx" type="range" min="0" max="1" step="0.01" value="0.72">
     <p class="muted small">Audio begins after your first interaction.</p>
+  </section>
+  <section id="panel-settings" class="settings-section">
+    <h4>Tower panel</h4>
+    <label class="check"><input id="dock-towers" type="checkbox"><span>Dock it in the side panel</span></label>
+    <p class="muted small">Off, the panel floats over the battlefield: drag it where you like, and it returns beside the tower each time you click one. Saved in this browser.</p>
   </section>
 </dialog>
 

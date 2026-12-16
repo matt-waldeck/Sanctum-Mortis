@@ -6,6 +6,7 @@ is not installed (pip install playwright; playwright install chromium).
 
 Set SANCTUM_SHOTS to a directory to also save screenshots there.
 """
+import json
 import os
 import socket
 import subprocess
@@ -70,6 +71,8 @@ class PixelRendererTest(unittest.TestCase):
         self.errors = []
         page.on("console", lambda m: self.errors.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda e: self.errors.append(str(e)))
+        self.map = None
+        page.on("websocket", lambda w: w.on("framereceived", self._remember_map))
         page.goto(f"http://127.0.0.1:{self.port}/")
         page.fill("#name", f"Tester{next(self.names)}")
         page.click("#login-form button.primary")
@@ -79,6 +82,41 @@ class PixelRendererTest(unittest.TestCase):
         page.wait_for_function("window.SM && window.SM.view")
         page.wait_for_timeout(400)  # a few frames
         return page
+
+    def _remember_map(self, data):
+        if '"start"' in (data if isinstance(data, str) else data.decode()):
+            self.map = json.loads(data)["map"]
+
+    def tile_xy(self, page, tile):
+        box = page.locator("#canvas").bounding_box()
+        size = page.evaluate("window.SM.view.tile")
+        return box["x"] + (tile[0] + 0.5) * size, box["y"] + (tile[1] + 0.5) * size
+
+    def build_sentries(self, page, count):
+        """Build `count` Gatling Sentries on open ground that is well apart; return their tiles."""
+        ground = [(x, y) for y, row in enumerate(self.map["tiles"]) for x, c in enumerate(row) if c == "."]
+        picks = [ground[len(ground) * i // count + 3] for i in range(count)]
+        for tile in picks:
+            page.keyboard.press("1")
+            page.mouse.click(*self.tile_xy(page, tile))
+            page.keyboard.press("Escape")
+        page.wait_for_function(f"document.querySelectorAll('#armoury button.poor').length >= 0")
+        page.wait_for_timeout(600)
+        return picks
+
+    def select_tower(self, page, tile):
+        """Click a tower as the player would, but through the canvas even if a panel is over it."""
+        x, y = self.tile_xy(page, tile)
+        page.evaluate("""([x, y]) => document.getElementById('canvas').dispatchEvent(
+            new PointerEvent('pointerdown', { clientX: x, clientY: y, button: 0, bubbles: true }))""", [x, y])
+        page.wait_for_timeout(150)
+
+    def set_dock(self, page, on):
+        """Flip the Tower panel toggle in Settings, as a player would."""
+        page.click("#game-actions .settings-open")
+        page.locator("#dock-towers").set_checked(on)
+        self.shot(page, "settings.png")
+        page.click("#settings-close")
 
     def shot(self, page, name):
         out = os.environ.get("SANCTUM_SHOTS")
@@ -305,6 +343,121 @@ class PixelRendererTest(unittest.TestCase):
                 self.assertEqual(r.status, 200)
                 self.assertTrue(r.headers["Content-Type"].startswith(kind), path)
                 self.assertGreater(len(r.read()), 1000)
+
+    def test_tower_panel_can_be_dragged_and_resets(self):
+        page = self.open_battle(1500, 850)
+        first, second = self.build_sentries(page, 2)
+        pop = page.locator("#tower-pop")
+        self.select_tower(page, first)
+        self.assertTrue(pop.is_visible())
+        home = pop.bounding_box()
+        grip = pop.locator("h3").bounding_box()
+        field = page.locator("#field").bounding_box()
+        dx = -120 if home["x"] - field["x"] > 200 else 120
+        dy = -60 if home["y"] - field["y"] > 100 else 60
+        page.mouse.move(grip["x"] + 20, grip["y"] + 8)
+        page.mouse.down()
+        page.mouse.move(grip["x"] + 20 + dx, grip["y"] + 8 + dy, steps=6)
+        page.mouse.up()
+        moved = pop.bounding_box()
+        self.assertAlmostEqual(moved["x"] - home["x"], dx, delta=1)
+        self.assertAlmostEqual(moved["y"] - home["y"], dy, delta=1)
+        page.wait_for_timeout(700)                         # state updates come in; the panel stays where it was put
+        self.assertEqual(pop.bounding_box(), moved)
+        page.keyboard.press("Escape")                      # closing and clicking the same tower again: default spot
+        self.assertFalse(pop.is_visible())
+        self.select_tower(page, first)
+        self.assertEqual(pop.bounding_box(), home)
+        page.mouse.move(grip["x"] + 20, grip["y"] + 8)     # drag again, then click a different tower
+        page.mouse.down()
+        page.mouse.move(grip["x"] + 20 + dx, grip["y"] + 8 + dy, steps=4)
+        page.mouse.up()
+        self.select_tower(page, second)
+        beside_second = pop.bounding_box()
+        self.assertNotEqual(beside_second, moved)
+        self.assertNotEqual(beside_second["y"], moved["y"])
+        # it can never be dragged out of the field
+        grip = pop.locator("h3").bounding_box()
+        page.mouse.move(grip["x"] + 20, grip["y"] + 8)
+        page.mouse.down()
+        page.mouse.move(-500, -500, steps=4)
+        page.mouse.up()
+        edge = pop.bounding_box()
+        self.assertGreaterEqual(edge["x"], field["x"])
+        self.assertGreaterEqual(edge["y"], field["y"])
+        self.shot(page, "tower-panel-floating.png")
+        self.assertEqual(self.errors, [])
+
+    def test_tower_panel_can_dock_in_the_side_panel(self):
+        page = self.open_battle(1500, 850)
+        (tile,) = self.build_sentries(page, 1)
+        pop, docked = page.locator("#tower-pop"), page.locator("#selected .tower-card")
+        allies = page.locator("#allies")
+        resting = allies.bounding_box()
+        self.select_tower(page, tile)
+        self.assertTrue(pop.is_visible())
+        self.assertEqual(docked.count(), 0)
+        self.assertEqual(allies.bounding_box(), resting)    # a floating panel moves nothing in the side panel
+        self.set_dock(page, True)
+        self.assertEqual(page.evaluate("document.getElementById('dock-towers').checked"), True)
+        self.assertFalse(pop.is_visible())                  # off the battlefield...
+        self.assertEqual(docked.count(), 1)                 # ...and in the side panel, with the same controls
+        self.assertIn("gatling sentry", docked.locator("h3").inner_text().lower())
+        self.assertGreaterEqual(docked.locator("button").count(), 5)
+        self.assertEqual(allies.bounding_box(), resting)    # the player list stays put when a docked panel opens
+        self.assertEqual(page.evaluate("localStorage.getItem('sanctum.towerPanel')"), "dock")
+        self.shot(page, "tower-panel-docked.png")
+        side = page.evaluate("(() => { const a = document.querySelector('aside'); return [a.scrollHeight, a.clientHeight]; })()")
+        self.assertLessEqual(side[0], side[1] + 1)          # the side panel still fits on screen: the chat gave way
+        page.wait_for_timeout(600)                          # stays docked as state updates arrive
+        self.assertEqual(docked.count(), 1)
+        page.keyboard.press("Escape")                       # closing empties the side panel
+        self.assertEqual(page.locator("#selected").inner_text().strip(), "")
+        self.select_tower(page, tile)                       # the choice is remembered for the next tower
+        self.assertFalse(pop.is_visible())
+        self.set_dock(page, False)                          # and can be undone
+        self.assertTrue(pop.is_visible())
+        self.assertEqual(page.locator("#selected .tower-card").count(), 0)
+        self.assertEqual(page.evaluate("localStorage.getItem('sanctum.towerPanel')"), "float")
+        self.assertEqual(self.errors, [])
+
+    def test_player_list_does_not_move_when_things_open_above_it(self):
+        page = self.open_battle(1500, 850)
+        (tile,) = self.build_sentries(page, 1)
+        allies = page.locator("#allies")
+        resting = allies.bounding_box()
+        page.keyboard.press("2")                            # a build description opens above it...
+        page.wait_for_timeout(200)
+        self.assertGreater(page.locator("#selected").inner_text().strip().__len__(), 0)
+        self.assertEqual(allies.bounding_box(), resting)
+        self.select_tower(page, tile)                       # ...and closes again when a tower is clicked
+        self.assertEqual(allies.bounding_box(), resting)
+        self.set_dock(page, True)                           # docked at a short window height: it scrolls, the list stays
+        self.assertEqual(allies.bounding_box(), resting)
+        card = page.locator("#selected .tower-card button", has_text="Dismantle").bounding_box()
+        box = page.locator("#selected").bounding_box()
+        self.assertLessEqual(card["y"] + card["height"], box["y"] + box["height"])    # every control is in view, no scrolling
+        self.assertEqual(self.errors, [])
+
+    def test_player_list_sits_directly_above_the_chat(self):
+        page = self.open_battle(1500, 850)
+        players, log = page.locator("#allies").bounding_box(), page.locator("#game-chat #chat-log").bounding_box()
+        self.assertLess(abs(players["y"] + players["height"] - log["y"]), 12)
+        self.assertEqual(page.evaluate("document.getElementById('allies').parentElement.id"), "game-chat")
+        self.assertEqual(self.errors, [])
+
+    def test_tower_panel_starts_docked_on_a_small_screen(self):
+        page = self.open_battle(700, 900)
+        (tile,) = self.build_sentries(page, 1)
+        self.select_tower(page, tile)
+        self.assertFalse(page.locator("#tower-pop").is_visible())
+        self.assertEqual(page.locator("#selected .tower-card").count(), 1)
+        card = page.locator("#selected .tower-card").bounding_box()
+        field = page.locator("#field").bounding_box()
+        self.assertLess(abs(card["y"] - (field["y"] + field["height"])), 40)   # right under the battlefield...
+        self.assertLessEqual(card["y"] + card["height"], 900)                   # ...and on screen without scrolling
+        self.shot(page, "tower-panel-small-screen.png")
+        self.assertEqual(self.errors, [])
 
 
 if __name__ == "__main__":

@@ -60,6 +60,14 @@ the server sends far less data.
 - **New screenshots (step 8).** All five README pictures are retaken with the pixel renderer, interface and chiptune-era HUD, by the new
   `tools/take_screenshots.py` (headless Chromium, a two-player campaign with a simple tower placer, and a sped-up game clock that
   applies to that script only). The version is now 2.0.0.
+- **Tower panel and side panel.** The panel that opens when you click a tower (stats, upgrades, repair, targeting, dismantle) is no longer
+  stuck over the battlefield. Drag it anywhere by its title or any empty part of it; it stays inside the battlefield, and goes back to
+  its default spot beside the tower each time you click a tower. Settings has a new "Tower panel" section with a "Dock it in the side
+  panel" toggle that moves the same panel into the empty space in the side panel instead. The choice is saved per browser; with no choice
+  made, screens up to 800 px wide start docked, directly under the battlefield. The player list now sits directly above the chat as one
+  block anchored at the foot of the side panel, so it no longer jumps when a build description or a tower panel opens or closes above it
+  (that box now uses the free space and scrolls if the window is very short). The chat log is a little shorter (120 px) to leave room.
+  Five new browser tests cover dragging, resetting, docking, the player list staying put, and the small-screen layout (106 tests in all).
 - **Network efficiency.** A 4-player PvP battle to wave 60 used about 0.69 GB an hour across the four players; it now uses about 0.07 GB
   (measured by replaying the same bot match through the real WebSocket code). **The protocol is now 7** (it was 6 in 1.3.0), so a browser
   tab left open on an older build shows the red "reload" banner until refreshed. The pieces:
