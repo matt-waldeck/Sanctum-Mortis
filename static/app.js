@@ -89,6 +89,12 @@ function el(tag, props = {}, ...kids) {
   node.append(...kids);
   return node;
 }
+// A button with its label on the left and its keyboard shortcut on the right.
+function keyed(label, key, props = {}) {
+  const { className = "", ...rest } = props;
+  return el("button", { className: `keyed ${className}`.trim(), ...rest },
+    el("span", { className: "lbl", textContent: label }), ...(key ? [el("span", { className: "hk", textContent: `[${key}]` })] : []));
+}
 function renderRooms(rooms) {
   const items = rooms.map(r => {
     const status = r.status === "waiting" ? "Mustering" : r.status === "playing" ? `Fighting, wave ${r.wave}` : "Battle over";
@@ -127,15 +133,16 @@ function renderRoom() {
     return li;
   }));
   const pending = host && $("privacy").value === "private" && st.privacy !== "private"; // waiting on a password
-  if (!(host && document.activeElement && document.activeElement.matches("#room select"))) { // do not yank a menu that is open
+  if (!(host && document.querySelector("#room .dd-list:not([hidden])"))) { // do not yank a menu that is open
     $("difficulty").value = st.difficulty; $("map-size").value = st.map.size; $("mode").value = st.mode;
     if (!pending) $("privacy").value = st.privacy;
   }
   for (const v of document.querySelectorAll("#room .opt-value")) {
     const sel = $(v.dataset.for);
     v.textContent = sel.options[sel.selectedIndex].text;
-    v.hidden = host; sel.hidden = !host;
+    v.hidden = host; (sel.closest(".dd") || sel).hidden = !host;
   }
+  for (const d of dropdowns) d.sync();
   for (const box of document.querySelectorAll("#curse-list input")) { box.checked = st.curses.includes(box.dataset.curse); box.disabled = !host; }
   $("curse-count").textContent = st.curses.length ? `${st.curses.length} active` : "None";
   $("curses-edit").hidden = !host;
@@ -177,6 +184,63 @@ for (const id of ["difficulty", "map-size", "mode", "privacy"]) $(id).onchange =
     if ($("privacy").value === "private" && !room.locked) $("room-password").focus();
   }
 };
+// Styled dropdowns. A native <select> opens the operating system's own menu, which looks nothing like the game, so each one in the room
+// options is wrapped in a button and a list drawn here. The <select> stays in the page, invisible, and remains the source of truth: the
+// list sets its value and fires its "change" event, so everything that already listens to the <select> keeps working.
+const dropdowns = [];
+function buildDropdown(select) {
+  const btn = el("button", { type: "button", className: "dd-btn", id: `${select.id}-btn` });
+  const list = el("div", { className: "dd-list", role: "listbox", hidden: true });
+  const wrap = el("div", { className: "dd" });
+  btn.setAttribute("aria-haspopup", "listbox"); btn.setAttribute("aria-expanded", "false");
+  list.addEventListener("pointerdown", e => e.preventDefault()); // keep the focus on the button
+  select.before(wrap);
+  select.classList.add("dd-native"); select.tabIndex = -1; select.setAttribute("aria-hidden", "true");
+  wrap.append(btn, list, select);
+  const label = document.querySelector(`label[for="${select.id}"]`);
+  if (label) label.htmlFor = btn.id;
+  let active = 0;
+  const items = [...select.options].map((o, i) => el("div", { className: "dd-opt", role: "option", textContent: o.text,
+    onpointermove: () => highlight(i), onclick: () => choose(i) }));
+  list.append(...items);
+  const isOpen = () => !list.hidden;
+  function highlight(i) { active = i; items.forEach((it, k) => it.classList.toggle("active", k === i)); }
+  function sync() {
+    const sel = select.options[select.selectedIndex];
+    btn.textContent = sel ? sel.text : "";
+    items.forEach((it, k) => it.setAttribute("aria-selected", String(k === select.selectedIndex)));
+  }
+  function setOpen(open) {
+    if (open) for (const d of dropdowns) if (d.wrap !== wrap) d.close();
+    list.hidden = !open; btn.setAttribute("aria-expanded", String(open));
+    if (open) highlight(Math.max(0, select.selectedIndex));
+  }
+  function choose(i) {
+    setOpen(false); btn.focus();
+    if (select.selectedIndex === i) return;
+    select.selectedIndex = i; sync();
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  btn.onclick = () => setOpen(!isOpen());
+  btn.onkeydown = e => {
+    const n = items.length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!isOpen()) setOpen(true);
+      else highlight((active + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+    } else if (e.key === "Home" && isOpen()) { e.preventDefault(); highlight(0); }
+    else if (e.key === "End" && isOpen()) { e.preventDefault(); highlight(n - 1); }
+    else if ((e.key === "Enter" || e.key === " ") && isOpen()) { e.preventDefault(); choose(active); }
+    else if (e.key === "Escape" && isOpen()) { e.preventDefault(); e.stopPropagation(); setOpen(false); }
+    else if (e.key === "Tab") setOpen(false);
+  };
+  btn.onblur = () => setOpen(false);
+  select.addEventListener("change", sync);
+  sync();
+  dropdowns.push({ wrap, sync, close: () => setOpen(false) });
+}
+for (const sel of document.querySelectorAll("#room-options select")) buildDropdown(sel);
+document.addEventListener("pointerdown", e => { for (const d of dropdowns) if (!d.wrap.contains(e.target)) d.close(); });
 $("room-password").onchange = pushSettings;
 $("room-password").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
 
@@ -255,8 +319,11 @@ function refreshWorldInfo() {
   const label = snap && [...$("difficulty").options].find(o => o.value === snap.difficulty);
   $("world-diff").textContent = label ? label.text : (snap ? snap.difficulty : "");
   $("world-host").textContent = room ? room.host : "";
-  const curses = (snap && snap.curses || []).map(k => content.curses[k].name);
-  $("world-curses").textContent = curses.join(", "); $("world-curses-row").hidden = !curses.length;
+  const curses = (snap && snap.curses || []).map(k => content.curses[k]).filter(Boolean);
+  $("world-curses").hidden = !curses.length;
+  $("world-info").classList.toggle("has-curses", curses.length > 0);
+  if (changed("worldCurses", curses.map(c => c.name)))
+    $("world-curses-list").replaceChildren(...curses.flatMap(c => [el("dt", { textContent: c.name }), el("dd", { textContent: c.desc })]));
 }
 
 // ---------------------------------------------------------------- battle state
@@ -369,8 +436,7 @@ function trackRow(d, track, rank, base, p, hint, run, locked = false) {
   const next = t.steps[rank], now = fmt(rankedStat(t, base, rank), t.stat);
   if (!next) return el("button", { textContent: `${t.label} ${now}: fully upgraded`, disabled: true });
   const cost = priced(next.cost);
-  return el("button", { textContent: `${t.label} ${now} \u00bb ${fmt(next.value, t.stat)}  (${cost})  [${hint}]`,
-    disabled: locked || p.req < cost, onclick: run });
+  return keyed(`${t.label} ${now} \u00bb ${fmt(next.value, t.stat)}  (${cost})`, hint, { disabled: locked || p.req < cost, onclick: run });
 }
 const priced = cost => Math.round(cost * ((snap && snap.costMult) || 1)); // upgrade prices under the Ruinous Toll curse
 const affordable = (d, ranks, p) => ["speed", "power", "range"].map((k, i) => !!(d.tracks[k] && d.tracks[k].steps[ranks[i]] && p.req >= priced(d.tracks[k].steps[ranks[i]].cost)));
@@ -425,9 +491,8 @@ function renderTowerPop(t, p) {
         trackRow(d, "power", power, d.base[d.tracks.power && d.tracks.power.stat], p, "P", () => upgradeTrack("power"), !!broken),
         trackRow(d, "range", reach, d.base.range, p, "R", () => upgradeTrack("range"), !!broken)].filter(Boolean));
     }
-    const row = el("div", { className: "row" });
-    if (command && d.base.rate) row.append(el("button", { textContent: `Target: ${MODES[mode]} (T)`, onclick: cycleMode }));
-    if (owner === myName) row.append(el("button", { textContent: `Dismantle +${Math.floor(invested * content.sellRefund)} (X)`, onclick: sell }));
+    if (command && d.base.rate) stack.append(keyed(`Target: ${MODES[mode]}`, "T", { onclick: cycleMode }));
+    if (owner === myName) stack.append(keyed(`Dismantle +${Math.floor(invested * content.sellRefund)}`, "X", { onclick: sell }));
     const parts = [
       el("button", { className: "close", textContent: "\u00d7", title: "Close (Esc)", onclick: cancel }),
       el("h3", { textContent: d.name }),
@@ -436,10 +501,10 @@ function renderTowerPop(t, p) {
       parts.push(el("p", { className: "broken", textContent: noRepairs
         ? "Broken down for good. The Unmending curse forbids repairs: dismantle it and build again."
         : "Broken down. It does nothing until repaired." }));
-      if (command && !noRepairs) parts.push(el("button", { className: "repair", textContent: `Repair (${repairCost}) [F]`, disabled: p.req < repairCost,
+      if (command && !noRepairs) parts.push(keyed(`Repair (${repairCost})`, "F", { className: "repair", disabled: p.req < repairCost,
         onclick: () => send({ t: "repair", id: selectedId }) }));
     }
-    parts.push(el("p", { textContent: statLine(towerStats(kind, speed, power, reach)) }), stack, row);
+    parts.push(el("p", { textContent: statLine(towerStats(kind, speed, power, reach)) }), stack);
     if (docked) { $("selected").replaceChildren(el("div", { className: "tower-card" }, ...parts)); pop.replaceChildren(); }
     else { pop.replaceChildren(...parts); $("selected").replaceChildren(); }
   }
@@ -462,6 +527,19 @@ function setDocked(on) {
   popMoved = null; changed("pop", null); refreshSelection();
 }
 $("dock-towers").onchange = e => setDocked(e.target.checked);
+// Names over citadels in PvP: off unless the player asks, since the player list already says whose citadel is whose. Kept in this browser.
+const NAMES_KEY = "sanctum.citadelNames";
+let namesChoice = null;
+function showCitadelNames() {
+  if (namesChoice === null) {
+    try { namesChoice = localStorage.getItem(NAMES_KEY) === "show"; } catch (e) { namesChoice = false; /* storage blocked */ }
+  }
+  return namesChoice;
+}
+$("show-citadel-names").onchange = e => {
+  namesChoice = e.target.checked;
+  try { localStorage.setItem(NAMES_KEY, namesChoice ? "show" : "hide"); } catch (err) { /* kept for this visit only */ }
+};
 $("tower-pop").addEventListener("pointerdown", e => {
   if (e.button !== 0 || e.target.closest("button")) return;
   const pop = e.currentTarget, from = { x: e.clientX, y: e.clientY, left: pop.offsetLeft, top: pop.offsetTop };
@@ -625,7 +703,9 @@ $("again").onclick = () => send({ t: "start" });
 for (const b of document.querySelectorAll(".leave")) b.onclick = () => send({ t: "leave" });
 // Settings: one window, opened from the battle's sidebar or the floating button on the other screens. It holds audio and the tower panel
 // choice; add a <section class="settings-section"> to #settings-dialog for anything else.
-for (const b of document.querySelectorAll(".settings-open")) b.onclick = () => { $("dock-towers").checked = towerDocked(); $("settings-dialog").showModal(); };
+for (const b of document.querySelectorAll(".settings-open")) b.onclick = () => {
+  $("dock-towers").checked = towerDocked(); $("show-citadel-names").checked = showCitadelNames(); $("settings-dialog").showModal();
+};
 $("settings-close").onclick = () => $("settings-dialog").close();
 $("settings-dialog").onclick = e => { if (e.target === $("settings-dialog")) $("settings-dialog").close(); }; // the backdrop
 $("call").onclick = () => send({ t: "call" });
@@ -809,7 +889,7 @@ function drawLiveCitadel(g, cx, cy, i, time) {
   window.SM.Terrain.drawCitadel(g, cx, cy, colour, map.biome);
   g.restore();
   if (!q) return;
-  window.SM.Effects.citadelLabel(g, cx, cy, Math.max(0, q.hp) / content.pvpHealth, q.name, colour, q.alive);
+  window.SM.Effects.citadelLabel(g, cx, cy, Math.max(0, q.hp) / content.pvpHealth, q.name, colour, q.alive, showCitadelNames());
 }
 
 function frame(now) {

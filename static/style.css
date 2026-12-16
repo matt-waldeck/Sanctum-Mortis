@@ -58,10 +58,39 @@ button.primary:hover:not(:disabled) { background: var(--blood-hi); border-color:
 /* panels: a notched box with a double border and nothing soft about it */
 .panel { background: var(--panel); border: 0; padding: 28px; clip-path: var(--notch);
   box-shadow: inset 0 0 0 4px var(--edge), inset 0 0 0 6px #000, inset 0 0 0 8px var(--panel2); }
-.arch { width: min(400px, 100%); display: flex; flex-direction: column; gap: 10px; padding-top: 60px;
-  clip-path: polygon(0 52px, 8px 52px, 8px 36px, 16px 36px, 16px 24px, 24px 24px, 24px 14px, 36px 14px, 36px 6px, 56px 6px, 56px 0,
-    calc(100% - 56px) 0, calc(100% - 56px) 6px, calc(100% - 36px) 6px, calc(100% - 36px) 14px, calc(100% - 24px) 14px, calc(100% - 24px) 24px,
-    calc(100% - 16px) 24px, calc(100% - 16px) 36px, calc(100% - 8px) 36px, calc(100% - 8px) 52px, 100% 52px, 100% 100%, 0 100%); }
+/* The login panel's stepped arch. A clip-path cuts borders off, so the frame is built in layers, each the arch drawn again a little
+   smaller (--d): brass edge, black line, bronze inner line, then the panel itself (the form). It matches the double border on every other panel. */
+.arch-frame, .arch-frame::before, .arch-frame::after, .arch-frame .arch { --d: 0px;
+  --arch: polygon(calc(0px + var(--d)) calc(52px + var(--d)),
+    calc(8px + var(--d)) calc(52px + var(--d)),
+    calc(8px + var(--d)) calc(36px + var(--d)),
+    calc(16px + var(--d)) calc(36px + var(--d)),
+    calc(16px + var(--d)) calc(24px + var(--d)),
+    calc(24px + var(--d)) calc(24px + var(--d)),
+    calc(24px + var(--d)) calc(14px + var(--d)),
+    calc(36px + var(--d)) calc(14px + var(--d)),
+    calc(36px + var(--d)) calc(6px + var(--d)),
+    calc(56px + var(--d)) calc(6px + var(--d)),
+    calc(56px + var(--d)) calc(0px + var(--d)),
+    calc(100% - 56px - var(--d)) calc(0px + var(--d)),
+    calc(100% - 56px - var(--d)) calc(6px + var(--d)),
+    calc(100% - 36px - var(--d)) calc(6px + var(--d)),
+    calc(100% - 36px - var(--d)) calc(14px + var(--d)),
+    calc(100% - 24px - var(--d)) calc(14px + var(--d)),
+    calc(100% - 24px - var(--d)) calc(24px + var(--d)),
+    calc(100% - 16px - var(--d)) calc(24px + var(--d)),
+    calc(100% - 16px - var(--d)) calc(36px + var(--d)),
+    calc(100% - 8px - var(--d)) calc(36px + var(--d)),
+    calc(100% - 8px - var(--d)) calc(52px + var(--d)),
+    calc(100% - var(--d)) calc(52px + var(--d)),
+    calc(100% - var(--d)) calc(100% - var(--d)),
+    calc(0px + var(--d)) calc(100% - var(--d))); }
+.arch-frame { position: relative; width: min(400px, 100%); background: var(--edge); clip-path: var(--arch); }
+.arch-frame::before, .arch-frame::after { content: ""; position: absolute; inset: 0; clip-path: var(--arch); }
+.arch-frame::before { --d: 4px; background: #000; }
+.arch-frame::after { --d: 6px; background: var(--panel2); }
+.arch-frame .arch { --d: 8px; position: relative; z-index: 1; width: 100%; background: var(--panel); box-shadow: none; clip-path: var(--arch);
+  display: flex; flex-direction: column; gap: 10px; padding-top: 60px; }
 .motto { text-align: center; color: var(--muted); margin: 8px 0 12px; }
 .wide { width: min(640px, 100%); }
 .list { list-style: none; padding: 0; margin: 0 0 16px; }
@@ -88,10 +117,16 @@ button.primary:hover:not(:disabled) { background: var(--blood-hi); border-color:
 #world { background: none; border: 0; padding: 4px 6px; color: var(--muted); }
 #world::after { content: " \25BC"; font-size: 8px; }
 #world:hover, #world[aria-expanded="true"] { color: var(--brass-hi); background: none; }
-#world-info { position: absolute; top: calc(100% + 8px); right: 0; z-index: 6; margin: 0; padding: 12px 14px;
-  display: grid; grid-template-columns: auto auto; gap: 6px 16px; min-width: 300px; }
+#world-info { position: absolute; top: calc(100% + 8px); right: 0; z-index: 6; margin: 0; padding: 12px 14px; min-width: 300px; }
+#world-info.has-curses { width: 440px; max-width: 92vw; }
+#world-info dl { display: grid; grid-template-columns: auto auto; gap: 6px 16px; margin: 0; }
 #world-info dt { color: var(--muted); align-self: center; }
 #world-info dd { margin: 0; text-align: right; }
+#world-curses { margin-top: 12px; padding-top: 10px; border-top: 2px solid var(--line); }
+#world-curses h4 { margin: 0 0 8px; font-weight: 400; color: var(--brass); }
+#world-info #world-curses-list { grid-template-columns: auto 1fr; gap: 6px 14px; }
+#world-info #world-curses-list dt { color: var(--brass-hi); white-space: nowrap; align-self: start; }
+#world-info #world-curses-list dd { text-align: left; }
 #world-seed { user-select: all; }
 #call { min-width: 220px; }
 main { flex: 1; display: flex; min-height: 0; }
@@ -123,6 +158,10 @@ aside { width: 328px; overflow-y: auto; padding: 10px; background: var(--panel);
 .ally .bar div { height: 100%; background: var(--good); }
 .stack { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .stack button { text-align: left; padding: 6px 8px; }
+button.keyed { display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; }
+button.keyed .lbl { flex: 1; min-width: 0; }
+button.keyed .hk { flex: none; color: var(--brass); }
+button.keyed:hover:not(:disabled) .hk { color: inherit; }
 .ally.off { opacity: .45; }
 /* Players, then chat: one block anchored at the foot of the side panel. Whatever opens above it (a build description, a docked
    tower panel) uses the free space and scrolls if it must, so the player list never moves when a tower is clicked. */
@@ -130,7 +169,7 @@ aside { width: 328px; overflow-y: auto; padding: 10px; background: var(--panel);
 #selected { min-height: 0; overflow-y: auto; }
 #game-chat #chat-log { height: 120px; }
 #selected .tower-card p { margin: 4px 0; }
-#selected .tower-card .stack { margin-top: 4px; gap: 4px; }
+#selected .tower-card .stack { margin-top: 6px; }
 #selected .tower-card .stack button { padding: 4px 8px; }
 #selected .tower-card .row { margin-top: 4px; }
 #chat-log { height: 170px; overflow-y: auto; background: #0f0d0b; padding: 6px; border: 2px solid #0b0908;
@@ -188,6 +227,22 @@ aside { width: 328px; overflow-y: auto; padding: 10px; background: var(--panel);
 .room-col { display: flex; flex-direction: column; min-width: 0; }
 .options li { min-height: 48px; }
 .options select, .options input { width: 220px; max-width: 60%; }
+/* Styled dropdowns: app.js wraps each host-only <select> in .dd. The real <select> stays underneath, invisible, as the source of truth. */
+.dd { position: relative; width: 220px; max-width: 60%; }
+.dd-native, .options .dd-native { position: absolute; inset: 0; width: 100%; max-width: none; height: 100%; opacity: 0; pointer-events: none; }
+.dd-btn { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; text-align: left; background: #0f0d0b;
+  border-color: #0b0908 #8a6a2e #8a6a2e #0b0908; }
+.dd-btn:hover:not(:disabled) { border-color: #0b0908 var(--brass-hi) var(--brass-hi) #0b0908; }
+.dd-btn:active:not(:disabled) { padding: 8px 10px; border-color: #0b0908 #8a6a2e #8a6a2e #0b0908; }
+.dd-btn[aria-expanded="true"] { border-color: var(--brass) var(--brass-lo) var(--brass-lo) var(--brass); color: var(--brass-hi); }
+.dd-btn::after { content: "\25BC"; flex: none; color: var(--muted); }
+.dd-btn[aria-expanded="true"]::after { content: "\25B2"; color: var(--brass-hi); }
+.dd-list { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 7; padding: 4px; background: var(--panel); border: 2px solid var(--edge);
+  box-shadow: 6px 6px 0 #000; }
+.dd-opt { padding: 8px 10px 8px 22px; cursor: pointer; position: relative; line-height: 1.5; }
+.dd-opt[aria-selected="true"] { color: var(--brass-hi); }
+.dd-opt[aria-selected="true"]::before { content: "\25B6"; position: absolute; left: 7px; top: 8px; font-size: 8px; line-height: 1.5; }
+.dd-opt.active { background: var(--brass-dk); color: var(--brass-hi); }
 .opt-value { color: var(--bone); }
 #privacy-note { margin: -6px 0 10px; }
 #room-wait { margin: 0 0 10px; }
@@ -198,8 +253,6 @@ aside { width: 328px; overflow-y: auto; padding: 10px; background: var(--panel);
 #room-chat { margin-top: auto; }
 @media (max-width: 700px) { .room-grid { grid-template-columns: 1fr; } }
 
-#world-curses-row { display: contents; }
-#world-curses-row[hidden] { display: none; }
 #room-players li { position: relative; }
 #room-players .who { display: flex; align-items: center; gap: 8px; }
 .dot { width: 12px; height: 12px; border: 2px solid #000; flex: none; }

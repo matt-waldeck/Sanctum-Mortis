@@ -7,6 +7,13 @@ and synthesised in code, in one dark pixel style, with no image or audio files m
 balance are unchanged, so 1.3 and 2.0 play the same. The network protocol moves from 6 to 7 (see the efficiency item below), and
 the server sends far less data.
 
+- **Interface polish.** The login panel's stepped arch now carries the same triple border as every other panel (it is built from four
+  layered arches, because a clip-path cuts a normal border off). The map info dropdown keeps World type, Size, Difficulty, Host and Seed
+  in fixed places and lists active curses last, as name and description, like the shortcuts list. The room's dropdowns (difficulty,
+  battlefield, mode, privacy) are drawn by the game instead of the operating system; the real `<select>` stays underneath, invisible, so
+  nothing that listens to it changed, and arrow keys, Enter and Escape work. In the tower panel every button is one column with an even
+  gap, and each shortcut sits at the right-hand end of its button. In PvP, names over citadels are hidden by default (the health bar
+  stays); Settings has "Show names over citadels", saved in this browser.
 - **Pixel renderer foundation (step 1 of the graphics rework).** The battlefield is now drawn into a fixed low-resolution buffer,
   16 pixels per tile, and scaled up to the screen without smoothing. The scale is the largest whole number that fills at least
   80% of the space the map could take; otherwise (small windows, or a whole number that would leave a wide border) it uses the exact

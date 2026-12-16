@@ -230,7 +230,7 @@ function claimLayer(map, index, colour) {
 function drawClaims(g, map, index, colour) { raw(g, () => g.drawImage(claimLayer(map, index, colour), 0, 0)); }
 
 // A citadel's health bar and name, for the tile at (cx, cy).
-function citadelLabel(g, cx, cy, frac, name, colour, alive) {
+function citadelLabel(g, cx, cy, frac, name, colour, alive, showName = true) { // showName false: the health bar alone
   raw(g, () => {
     const above = cy >= 3, w = 42, x0 = Math.round((cx + 0.5) * PX - w / 2), y0 = Math.round((above ? cy - 1.62 : cy + 2.2) * PX);
     g.fillStyle = col("0"); g.fillRect(x0 - 1, y0 - 1, w + 2, 5);
@@ -238,7 +238,7 @@ function citadelLabel(g, cx, cy, frac, name, colour, alive) {
     const n = Math.max(0, Math.round(w * frac));
     g.fillStyle = col(frac > 0.5 ? "V" : frac > 0.25 ? "D" : "I"); g.fillRect(x0, y0, n, 3);
     g.fillStyle = col(frac > 0.5 ? "W" : frac > 0.25 ? "E" : "J"); g.fillRect(x0, y0, n, 1);
-    textPx(g, alive ? name : `${name} (fallen)`, Math.round((cx + 0.5) * PX), above ? y0 - 8 : y0 + 6, alive ? Palette.normalise(colour) : col("x"), "center");
+    if (showName) textPx(g, alive ? name : `${name} (fallen)`, Math.round((cx + 0.5) * PX), above ? y0 - 8 : y0 + 6, alive ? Palette.normalise(colour) : col("x"), "center");
   });
 }
 

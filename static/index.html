@@ -10,6 +10,7 @@
 <body>
 
 <section id="login" class="screen centred">
+  <div class="arch-frame">
   <form id="login-form" class="panel arch">
     <h1>Sanctum Mortis</h1>
     <p class="motto">The citadel stands, or all is ash.</p>
@@ -19,6 +20,7 @@
     <p id="login-error" class="error" role="alert"></p>
     <p class="version muted">Version __VERSION__</p>
   </form>
+  </div>
 </section>
 
 <section id="lobby" class="screen centred" hidden>
@@ -94,14 +96,19 @@
     <div id="world-box">
       <button id="world" aria-haspopup="true" aria-expanded="false" aria-controls="world-info" title="About this world"></button>
       <button id="help" aria-haspopup="true" aria-expanded="false" aria-controls="keys-info" title="Keyboard shortcuts">?</button>
-      <dl id="world-info" hidden>
-        <dt>World type</dt><dd id="world-type"></dd>
-        <dt>Size</dt><dd id="world-size"></dd>
-        <dt>Difficulty</dt><dd id="world-diff"></dd>
-        <dt>Host</dt><dd id="world-host"></dd>
-        <div id="world-curses-row" hidden><dt>Curses</dt><dd id="world-curses"></dd></div>
-        <dt>Seed</dt><dd id="world-seed"></dd>
-      </dl>
+      <div id="world-info" hidden>
+        <dl>
+          <dt>World type</dt><dd id="world-type"></dd>
+          <dt>Size</dt><dd id="world-size"></dd>
+          <dt>Difficulty</dt><dd id="world-diff"></dd>
+          <dt>Host</dt><dd id="world-host"></dd>
+          <dt>Seed</dt><dd id="world-seed"></dd>
+        </dl>
+        <div id="world-curses" hidden>
+          <h4>Curses</h4>
+          <dl id="world-curses-list"></dl>
+        </div>
+      </div>
       <div id="keys-info" hidden>
         <h4>Keyboard shortcuts</h4>
         <dl>
@@ -210,6 +217,11 @@
     <label for="audio-sfx"><span>Effects</span><output id="audio-sfx-value">72%</output></label>
     <input id="audio-sfx" type="range" min="0" max="1" step="0.01" value="0.72">
     <p class="muted small">Audio begins after your first interaction.</p>
+  </section>
+  <section id="pvp-settings" class="settings-section">
+    <h4>PvP battles</h4>
+    <label class="check"><input id="show-citadel-names" type="checkbox"><span>Show names over citadels</span></label>
+    <p class="muted small">Off, the health bars stay but the names do not: the player list beside the battlefield shows whose citadel is whose by colour. Saved in this browser.</p>
   </section>
   <section id="panel-settings" class="settings-section">
     <h4>Tower panel</h4>
