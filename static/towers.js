@@ -99,12 +99,17 @@ const HEADS = {
   },
 };
 
+// Upgrade gauge: a dark strip along the bottom of the plate with one row of separate bars per track, one bar per rank. The colours are
+// fixed, not taken from the owner or the biome, and no player colour is close to them, so the bars read the same on every tower. The
+// UI draws its rank pips from the same colours, so a track looks the same on the tower and in the upgrade panel.
+const GAUGE_EMPTY = "#3b3944";
+const GAUGE = { power: "#ff3355", speed: "#5fe0f0", range: "#a8e060" };
 function studs(g, C, ranks) {
   const [speed = 0, power = 0, range = 0] = ranks;
-  const stud = (x, y, w, h, hi, lo) => { dot(g, x, y, lo, w, h); dot(g, x, y, hi, w, 1); };
-  for (let i = 0; i < power; i++) stud(1 + i * 2, 13, 2, 2, C.E, C.C);   // power: gold, bottom left
-  for (let i = 0; i < speed; i++) stud(13 - i * 2, 13, 2, 2, C.R, C.Q);  // speed: cyan, bottom right
-  for (let i = 0; i < range; i++) stud(4 + i * 3, 15, 2, 1, C.W, C.V);   // range: green, along the bottom edge
+  if (!(speed || power || range)) return;
+  dot(g, 3, 11, C[0], 10, 4); dot(g, 4, 15, C[0], 8);                      // the dark strip behind the bars
+  const row = (y, n, colour) => { for (let i = 0; i < 3; i++) dot(g, 4 + i * 3, y, i < n ? colour : GAUGE_EMPTY, 2); };   // unbought ranks show dim
+  row(11, power, GAUGE.power); row(13, speed, GAUGE.speed); row(15, range, GAUGE.range);
 }
 
 const cache = new Map();
@@ -151,5 +156,5 @@ function draw(g, kind, x, y, ranks, angle, owner, time, broken = false, biome = 
   g.globalAlpha = a;
 }
 
-window.SM.Towers = { draw, canvas, kinds: Object.keys(HEADS), clearCache: () => cache.clear() };
+window.SM.Towers = { draw, canvas, kinds: Object.keys(HEADS), gauge: GAUGE, clearCache: () => cache.clear() };
 })();

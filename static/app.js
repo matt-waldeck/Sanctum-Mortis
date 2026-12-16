@@ -90,10 +90,19 @@ function el(tag, props = {}, ...kids) {
   return node;
 }
 // A button with its label on the left and its keyboard shortcut on the right.
-function keyed(label, key, props = {}) {
+function keyed(label, key, props = {}, ...extra) {
   const { className = "", ...rest } = props;
   return el("button", { className: `keyed ${className}`.trim(), ...rest },
-    el("span", { className: "lbl", textContent: label }), ...(key ? [el("span", { className: "hk", textContent: `[${key}]` })] : []));
+    el("span", { className: "lbl", textContent: label }), ...extra, ...(key ? [el("span", { className: "hk", textContent: `[${key}]` })] : []));
+}
+// Rank pips for an upgrade track, in the colour of that track's bars on the tower: filled for the ranks bought, an outline for the one the
+// button buys next, dim for the rest.
+function rankPips(track, rank, max) {
+  const colour = (window.SM.Towers.gauge || {})[track] || "#d8a93c";
+  const box = el("span", { className: "pips", title: rank >= max ? `Level ${rank} of ${max}` : `Level ${rank} of ${max}, upgrades to level ${rank + 1}` });
+  box.style.setProperty("--pip", colour);
+  for (let i = 0; i < max; i++) box.append(el("i", { className: i < rank ? "on" : i === rank ? "next" : "" }));
+  return box;
 }
 function renderRooms(rooms) {
   const items = rooms.map(r => {
@@ -434,9 +443,10 @@ function trackRow(d, track, rank, base, p, hint, run, locked = false) {
   const t = d.tracks[track];
   if (!t) return null;
   const next = t.steps[rank], now = fmt(rankedStat(t, base, rank), t.stat);
-  if (!next) return el("button", { textContent: `${t.label} ${now}: fully upgraded`, disabled: true });
+  const pips = rankPips(track, rank, t.steps.length);
+  if (!next) return keyed(`${t.label} ${now}: fully upgraded`, null, { disabled: true }, pips);
   const cost = priced(next.cost);
-  return keyed(`${t.label} ${now} \u00bb ${fmt(next.value, t.stat)}  (${cost})`, hint, { disabled: locked || p.req < cost, onclick: run });
+  return keyed(`${t.label} ${now} \u00bb ${fmt(next.value, t.stat)}  (${cost})`, hint, { disabled: locked || p.req < cost, onclick: run }, pips);
 }
 const priced = cost => Math.round(cost * ((snap && snap.costMult) || 1)); // upgrade prices under the Ruinous Toll curse
 const affordable = (d, ranks, p) => ["speed", "power", "range"].map((k, i) => !!(d.tracks[k] && d.tracks[k].steps[ranks[i]] && p.req >= priced(d.tracks[k].steps[ranks[i]].cost)));

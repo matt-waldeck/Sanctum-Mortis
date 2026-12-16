@@ -14,6 +14,10 @@ the server sends far less data.
   nothing that listens to it changed, and arrow keys, Enter and Escape work. In the tower panel every button is one column with an even
   gap, and each shortcut sits at the right-hand end of its button. In PvP, names over citadels are hidden by default (the health bar
   stays); Settings has "Show names over citadels", saved in this browser.
+- **Upgrade ranks are easier to read.** A tower with any upgrade now shows a dark gauge along its bottom edge: three rows of separate bars,
+  one bar per rank, damage in red, speed in cyan and range in green, with unbought ranks dim. The colours are fixed, so they read the
+  same on every owner colour and biome. In the upgrade panel each button shows rank pips in the same colours: filled for ranks bought,
+  an outline for the rank the button buys next.
 - **Pixel renderer foundation (step 1 of the graphics rework).** The battlefield is now drawn into a fixed low-resolution buffer,
   16 pixels per tile, and scaled up to the screen without smoothing. The scale is the largest whole number that fills at least
   80% of the space the map could take; otherwise (small windows, or a whole number that would leave a wide border) it uses the exact
