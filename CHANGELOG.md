@@ -18,6 +18,9 @@ the server sends far less data.
   one bar per rank, damage in red, speed in cyan and range in green, with unbought ranks dim. The colours are fixed, so they read the
   same on every owner colour and biome. In the upgrade panel each button shows rank pips in the same colours: filled for ranks bought,
   an outline for the rank the button buys next.
+- **Buttons keep their size when pressed.** The pressed look used to change a button's padding, which only kept the size for buttons with
+  the default padding; primary buttons, the upgrade buttons and others grew or shrank when clicked. A pressed button now flips its bevel
+  and shades its top without touching its box.
 - **Pixel renderer foundation (step 1 of the graphics rework).** The battlefield is now drawn into a fixed low-resolution buffer,
   16 pixels per tile, and scaled up to the screen without smoothing. The scale is the largest whole number that fills at least
   80% of the space the map could take; otherwise (small windows, or a whole number that would leave a wide border) it uses the exact

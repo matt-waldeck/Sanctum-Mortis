@@ -40,7 +40,8 @@ label { display: inline-block; }
 button, input, select { font: inherit; color: var(--bone); background: #0f0d0b; border: 2px solid var(--edge); border-radius: 0; padding: 8px 10px; }
 button { background: var(--panel2); cursor: pointer; border-color: #8a6a2e #0b0908 #0b0908 #8a6a2e; }
 button:hover:not(:disabled) { border-color: var(--brass-hi) var(--brass-dk) var(--brass-dk) var(--brass-hi); color: var(--brass-hi); }
-button:active:not(:disabled) { border-color: #0b0908 #8a6a2e #8a6a2e #0b0908; padding: 10px 10px 6px; }
+/* Pressed: the bevel flips and the top is shaded. Nothing here may change the button's box (padding, border width, margin), or buttons jump when clicked. */
+button:active:not(:disabled) { border-color: #0b0908 #8a6a2e #8a6a2e #0b0908; box-shadow: inset 0 3px 0 rgba(0, 0, 0, .35); }
 button:disabled { opacity: .45; cursor: default; }
 input, select { border-color: #0b0908 #8a6a2e #8a6a2e #0b0908; }
 input:focus, select:focus { outline: none; border-color: var(--brass) var(--brass-lo) var(--brass-lo) var(--brass); }
@@ -237,7 +238,6 @@ button.keyed:hover:not(:disabled) .hk { color: inherit; }
 .dd-btn { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; text-align: left; background: #0f0d0b;
   border-color: #0b0908 #8a6a2e #8a6a2e #0b0908; }
 .dd-btn:hover:not(:disabled) { border-color: #0b0908 var(--brass-hi) var(--brass-hi) #0b0908; }
-.dd-btn:active:not(:disabled) { padding: 8px 10px; border-color: #0b0908 #8a6a2e #8a6a2e #0b0908; }
 .dd-btn[aria-expanded="true"] { border-color: var(--brass) var(--brass-lo) var(--brass-lo) var(--brass); color: var(--brass-hi); }
 .dd-btn::after { content: "\25BC"; flex: none; color: var(--muted); }
 .dd-btn[aria-expanded="true"]::after { content: "\25B2"; color: var(--brass-hi); }
