@@ -279,7 +279,7 @@ class NetTests(unittest.IsolatedAsyncioTestCase):
         ann.send(t="create")
         room = await ann.expect("room")
         self.assertEqual(room["settings"], {"difficulty": "veteran", "mode": "campaign", "map": {"size": "medium"},
-                                            "privacy": "public", "curses": []})
+                                            "privacy": "public", "curses": [], "seed": None})
         self.assertFalse(room["locked"])
         bob.send(t="join", room=room["id"])
         await bob.expect("room")
@@ -292,7 +292,7 @@ class NetTests(unittest.IsolatedAsyncioTestCase):
         ann.send(t="settings", difficulty="martyr", mode="endless", map={"size": "small"})
         seen = await bob.expect("room", lambda m: m["settings"]["mode"] == "endless")
         self.assertEqual(seen["settings"], {"difficulty": "martyr", "mode": "endless", "map": {"size": "small"},
-                                            "privacy": "public", "curses": []})
+                                            "privacy": "public", "curses": [], "seed": None})
         for bad in ({"curses": "unmending"}, {"curses": ["nonsense"]}, {"curses": [["unmending"]]}, {"curses": 1}):
             ann.send(t="settings", **bad)
             await ann.expect("error")
@@ -306,6 +306,29 @@ class NetTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state["curses"], ["unmending"])
         ann.send(t="settings", mode="campaign")
         self.assertIn("under way", (await ann.expect("error"))["msg"])
+
+    async def test_host_can_choose_the_map_seed(self):
+        ann, bob = await self.client("Ann"), await self.client("Bob")
+        ann.send(t="create")
+        room = await ann.expect("room")
+        self.assertIsNone(room["settings"]["seed"])  # random unless the host says otherwise
+        for bad in ({"seed": -1}, {"seed": 2**31}, {"seed": "12ab"}, {"seed": 1.5}, {"seed": True}, {"seed": [1]}, {"seed": "-5"}):
+            ann.send(t="settings", **bad)
+            self.assertIn("seed", (await ann.expect("error"))["msg"])
+        ann.send(t="settings", seed="  424242 ")  # typed into a text box
+        await ann.expect("room", lambda m: m["settings"]["seed"] == 424242)
+        ann.send(t="settings", seed="")  # empty means random again
+        await ann.expect("room", lambda m: m["settings"]["seed"] is None)
+        ann.send(t="settings", seed=424242)
+        await ann.expect("room", lambda m: m["settings"]["seed"] == 424242)
+        ann.send(t="start")
+        first = (await ann.expect("start"))["map"]
+        self.assertEqual(first["seed"], 424242)
+        bob.send(t="create")
+        await bob.expect("room")
+        bob.send(t="start", seed=424242)  # a seed in the start message is used for that battle
+        second = (await bob.expect("start"))["map"]
+        self.assertEqual(first, second)  # the same seed and options make the same map
 
     async def test_private_rooms_need_the_password(self):
         ann, bob, cal = await self.client("Ann"), await self.client("Bob"), await self.client("Cal")

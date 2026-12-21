@@ -8,7 +8,7 @@
 // a few frames. Each picture is baked once and cached by kind, owner colour, facing, frame and
 // ranks, so drawing a tower in the frame loop is a single drawImage.
 //
-//   SM.Towers.draw(g, kind, x, y, ranks, angle, owner, time, broken)
+//   SM.Towers.draw(g, kind, x, y, ranks, angle, owner, time, broken, biome, tracks)   tracks: which of [speed, power, range] the tower has
 // x and y are the tile's centre in tile units and g has the usual world transform; ranks is
 // [speed, power, range]; angle is where it aims, in radians.
 window.SM = window.SM || {};
@@ -104,12 +104,15 @@ const HEADS = {
 // UI draws its rank pips from the same colours, so a track looks the same on the tower and in the upgrade panel.
 const GAUGE_EMPTY = "#3b3944";
 const GAUGE = { power: "#ff3355", speed: "#5fe0f0", range: "#a8e060" };
+// A rank of -1 means the tower has no such track, so that row is left out; the rows that remain sit together at the bottom of the strip.
 function studs(g, C, ranks) {
   const [speed = 0, power = 0, range = 0] = ranks;
-  if (!(speed || power || range)) return;
-  dot(g, 3, 11, C[0], 10, 4); dot(g, 4, 15, C[0], 8);                      // the dark strip behind the bars
-  const row = (y, n, colour) => { for (let i = 0; i < 3; i++) dot(g, 4 + i * 3, y, i < n ? colour : GAUGE_EMPTY, 2); };   // unbought ranks show dim
-  row(11, power, GAUGE.power); row(13, speed, GAUGE.speed); row(15, range, GAUGE.range);
+  if (!(speed > 0 || power > 0 || range > 0)) return;
+  const rows = [[power, GAUGE.power], [speed, GAUGE.speed], [range, GAUGE.range]].filter(r => r[0] >= 0);
+  const top = 15 - 2 * (rows.length - 1);
+  if (top < 15) dot(g, 3, top, C[0], 10, 15 - top);                         // the dark strip behind the bars
+  dot(g, 4, 15, C[0], 8);
+  rows.forEach(([n, colour], k) => { for (let i = 0; i < 3; i++) dot(g, 4 + i * 3, top + 2 * k, i < n ? colour : GAUGE_EMPTY, 2); });   // unbought ranks show dim
 }
 
 const cache = new Map();
@@ -130,17 +133,17 @@ function bake(kind, owner, dir, barrels, frame, ranks, biome) {
 // The baked picture for a tower. o: ranks, angle, owner, time, phase (a per-tower number so
 // neighbouring towers do not animate in step), biome.
 function canvas(kind, o = {}) {
-  const ranks = o.ranks || [0, 0, 0], [frames, fps] = ANIM[kind] || [1, 0];
+  const ranks = o.ranks || [0, 0, 0], [frames, fps] = ANIM[kind] || [1, 0], has = o.tracks || [true, true, true];
   const frame = frames > 1 ? (Math.floor((o.time || 0) * fps) + (o.phase || 0)) % frames : 0;
   const dir = AIMS.has(kind) ? Sprites.dirOf(o.angle || 0) : 0;
   const barrels = kind === "sentry" && ranks[0] + ranks[1] >= 3 ? 3 : 2;
-  return bake(kind, Palette.normalise(o.owner), dir, barrels, frame, [ranks[0] || 0, ranks[1] || 0, ranks[2] || 0], o.biome || "ash");
+  return bake(kind, Palette.normalise(o.owner), dir, barrels, frame, [0, 1, 2].map(i => has[i] ? ranks[i] || 0 : -1), o.biome || "ash");
 }
 
 // Draw a tower centred on tile coordinates (x, y). A broken tower is dimmed, crossed out in red
 // and smoking.
-function draw(g, kind, x, y, ranks, angle, owner, time, broken = false, biome = "ash") {
-  const c = canvas(kind, { ranks, angle, owner, time, phase: Math.floor(x * 3 + y * 5), biome });
+function draw(g, kind, x, y, ranks, angle, owner, time, broken = false, biome = "ash", tracks = null) {
+  const c = canvas(kind, { ranks, angle, owner, time, phase: Math.floor(x * 3 + y * 5), biome, tracks });
   g.imageSmoothingEnabled = false;
   if (!broken) { g.drawImage(c, x - 0.5, y - 0.5, 1, 1); return; }
   const a = g.globalAlpha;

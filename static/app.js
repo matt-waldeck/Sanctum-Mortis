@@ -146,7 +146,10 @@ function renderRoom() {
     $("difficulty").value = st.difficulty; $("map-size").value = st.map.size; $("mode").value = st.mode;
     if (!pending) $("privacy").value = st.privacy;
   }
-  for (const v of document.querySelectorAll("#room .opt-value")) {
+  if (document.activeElement !== $("seed")) $("seed").value = st.seed == null ? "" : st.seed; // not while it is being typed in
+  $("seed-value").textContent = st.seed == null ? "Random" : st.seed;
+  $("seed").hidden = !host; $("seed-value").hidden = host;
+  for (const v of document.querySelectorAll("#room .opt-value[data-for]")) {
     const sel = $(v.dataset.for);
     v.textContent = sel.options[sel.selectedIndex].text;
     v.hidden = host; (sel.closest(".dd") || sel).hidden = !host;
@@ -181,11 +184,18 @@ function pushSettings() {
   const msg = { t: "settings", difficulty: $("difficulty").value, mode: $("mode").value,
     map: { size: $("map-size").value }, privacy,
     curses: [...document.querySelectorAll("#curse-list input:checked")].map(b => b.dataset.curse) };
+  const seed = $("seed").value.trim();
+  if (+seed > MAX_SEED) { toast(`A seed is a number up to ${MAX_SEED}.`); $("seed").value = room.settings.seed == null ? "" : room.settings.seed; }
+  else msg.seed = seed; // empty: a new random map each battle
   if (privacy === "private" && pw) msg.password = pw;
   send(msg);
   if (msg.password) { roomPassword = pw; $("room-password").value = ""; }
   if (privacy !== "private") roomPassword = null;
 }
+const MAX_SEED = 2 ** 31 - 1; // the biggest seed the server accepts, and the biggest it makes
+$("seed").oninput = e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10); }; // digits only, so a pasted "Seed: 123" still works
+$("seed").onchange = pushSettings;
+$("seed").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
 for (const id of ["difficulty", "map-size", "mode", "privacy"]) $(id).onchange = () => {
   pushSettings();
   if (id === "privacy") {
@@ -831,7 +841,8 @@ function paintTerrain() {
 }
 
 function drawTower(g, kind, x, y, ranks, angle, colour, time, broken = false) {
-  window.SM.Towers.draw(g, kind, x, y, ranks, angle, colour, time, broken, (map && map.biome) || "ash");
+  const d = content.towers[kind], tracks = d && ["speed", "power", "range"].map(k => !!d.tracks[k]);
+  window.SM.Towers.draw(g, kind, x, y, ranks, angle, colour, time, broken, (map && map.biome) || "ash", tracks);
 }
 
 function drawEnemy(g, kind, x, y, angle, time, id) {

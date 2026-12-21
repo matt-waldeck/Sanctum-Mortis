@@ -86,6 +86,23 @@ def _clean_curses(value):
     return [k for k in C.CURSES if k in value]
 
 
+MAX_SEED = 2**31 - 1  # what mapgen.new_seed() can produce, so every seed shown in a battle can be typed back in
+
+
+def _clean_seed(value):
+    """The map seed a host asks for: None for a fresh random map each battle, else a whole number from 0 to MAX_SEED.
+
+    Digits typed into a text box arrive as a string, so a string of digits is accepted too; empty means random.
+    """
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
+        value = int(value.strip())
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_SEED:
+        raise Rejected(f"A seed is a whole number from 0 to {MAX_SEED}, or empty for a random map.")
+    return value
+
+
 class Room:
     def __init__(self, rid, title):
         self.id = rid
@@ -96,7 +113,7 @@ class Room:
         self.empty_since = None
         # What the host has chosen for the next battle. Everyone in the room sees it; only the host changes it.
         self.settings = {"difficulty": "veteran", "mode": "campaign", "map": mapgen.clean_options(None),
-                         "privacy": "public", "curses": []}
+                         "privacy": "public", "curses": [], "seed": None}
         self.password = None  # set exactly when privacy is "private"; never sent to clients
         self._sent, self._aim = {}, {}  # what every client already holds of the battle state (see _compact)
         self.perf = {"n": 0, "work": 0.0, "worst": 0.0, "bytes": 0, "warned": 0.0}
@@ -168,9 +185,9 @@ class Room:
         taken = self.taken_colours()
         return next(c for c in range(len(C.PALETTE)) if c not in taken)
 
-    def start(self, difficulty="veteran", map_options=None, mode="campaign", curses=()):
+    def start(self, difficulty="veteran", map_options=None, mode="campaign", curses=(), seed=None):
         self.stop()
-        self.game = Game([s.name for s in self.members], difficulty=difficulty, map_options=map_options, mode=mode,
+        self.game = Game([s.name for s in self.members], seed=seed, difficulty=difficulty, map_options=map_options, mode=mode,
                          curses=curses, colours={s.name: s.colour for s in self.members})
         log.info("room %s: battle started, seed %s, mode=%s, %s curses=%s", self.id, self.game.map["seed"], mode,
                  " ".join(f"{k}={v}" for k, v in self.game.map["options"].items()), ",".join(curses) or "none")
@@ -323,6 +340,7 @@ class Lobby:
             if not isinstance(mode, str) or mode not in C.MODES:
                 raise Rejected("Unknown game mode.")
             curses = _clean_curses(msg["curses"] if "curses" in msg else room.settings["curses"])
+            seed = _clean_seed(msg["seed"]) if "seed" in msg else room.settings["seed"]
             solo = room.settings["privacy"] == "solo"
             if mode == "pvp" and (solo or len(room.members) < C.PVP_MIN_PLAYERS):
                 raise Rejected("A solo war room cannot hold a PvP battle." if solo else
@@ -334,7 +352,7 @@ class Lobby:
                     other.send({"t": "error", "msg": "The host began a solo battle."})
                     other.send({"t": "left"})
                     other.send(self._room_list())
-            room.start(difficulty, map_options, mode, curses)
+            room.start(difficulty, map_options, mode, curses, seed)
             return self._publish_rooms()
         game = room.game
         if game is None:
@@ -446,6 +464,8 @@ class Lobby:
                 raise Rejected(str(err))
         if "curses" in msg:
             settings["curses"] = _clean_curses(msg["curses"])
+        if "seed" in msg:
+            settings["seed"] = _clean_seed(msg["seed"])
         password = room.password
         if "privacy" in msg:
             if not isinstance(msg["privacy"], str) or msg["privacy"] not in PRIVACY:

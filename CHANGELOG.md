@@ -21,6 +21,12 @@ the server sends far less data.
 - **Buttons keep their size when pressed.** The pressed look used to change a button's padding, which only kept the size for buttons with
   the default padding; primary buttons, the upgrade buttons and others grew or shrank when clicked. A pressed button now flips its bevel
   and shades its top without touching its box.
+- **Seed option.** The war room has a Seed row (host types, everyone else reads it). Empty means a new random map each battle, as before.
+  A seed is a whole number from 0 to 2147483647, the same range the game generates, so any seed shown under the map info can be typed
+  back in. The same seed, battlefield size and mode always make the same map (in PvP, with the same number of players). The server
+  refuses anything else, and `start` can carry a seed for one battle like its other options.
+- **The gauge only shows tracks a tower has.** A Tithe Shrine shows one row, a Null Obelisk two, instead of dim slots for upgrades they
+  can never buy. (The upgrade panel already left those buttons out.)
 - **Pixel renderer foundation (step 1 of the graphics rework).** The battlefield is now drawn into a fixed low-resolution buffer,
   16 pixels per tile, and scaled up to the screen without smoothing. The scale is the largest whole number that fills at least
   80% of the space the map could take; otherwise (small windows, or a whole number that would leave a wide border) it uses the exact
