@@ -128,7 +128,7 @@ button.primary:hover:not(:disabled) { background: var(--blood-hi); border-color:
 #world-info #world-curses-list { grid-template-columns: auto 1fr; gap: 6px 14px; }
 #world-info #world-curses-list dt { color: var(--brass-hi); white-space: nowrap; align-self: start; }
 #world-info #world-curses-list dd { text-align: left; }
-#world-seed { user-select: all; }
+#world-seed, #world-citadel { user-select: all; }
 #call { min-width: 220px; }
 main { flex: 1; display: flex; min-height: 0; }
 #field { flex: 1; position: relative; min-width: 0; min-height: 0; background: #0c0a09; }
@@ -218,10 +218,10 @@ button.keyed:hover:not(:disabled) .hk { color: inherit; }
 #tower-pop button { cursor: pointer; }
 #tower-pop.dragging { cursor: grabbing; user-select: none; }
 
-#gift-dialog, #pw-dialog, #settings-dialog, #curses-dialog { background: var(--panel); color: inherit; border: 2px solid var(--brass); border-radius: 0;
+#gift-dialog, #pw-dialog, #settings-dialog, #curses-dialog, #citadel-dialog { background: var(--panel); color: inherit; border: 2px solid var(--brass); border-radius: 0;
   padding: 18px 20px; box-shadow: 8px 8px 0 #000; }
 #gift-dialog, #pw-dialog { width: 360px; max-width: calc(100vw - 32px); }
-#gift-dialog::backdrop, #pw-dialog::backdrop, #settings-dialog::backdrop, #curses-dialog::backdrop { background: #000c; }
+#gift-dialog::backdrop, #pw-dialog::backdrop, #settings-dialog::backdrop, #curses-dialog::backdrop, #citadel-dialog::backdrop { background: #000c; }
 #gift-dialog h3, #pw-dialog h3 { margin: 0 0 12px; }
 #gift-dialog label, #pw-dialog label { display: block; margin-bottom: 6px; }
 #gift-dialog input, #pw-dialog input { width: 100%; }
@@ -297,6 +297,21 @@ button.dot:hover, button.dot[aria-expanded="true"] { outline: 2px solid var(--br
 #curses-row .lbl { display: flex; align-items: center; gap: 8px; }
 #curses-row .ctl { display: flex; align-items: center; gap: 10px; }
 #curse-list input { accent-color: var(--brass); }
+/* the citadel picker: a preview, the seed, and three ways to choose */
+#citadel-row { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+#citadel-dialog { width: 420px; max-width: calc(100vw - 32px); }
+.citadel-view { position: relative; width: 230px; height: 230px; margin: 0 auto 12px; background: #0f0d0b; border: 2px solid #0b0908; box-shadow: 0 0 0 2px var(--line); }
+#citadel-canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+#citadel-qmark { position: absolute; inset: 0; display: grid; place-items: center; font-size: 56px; color: var(--muted); }
+#citadel-caption { margin: 0 0 14px; text-align: center; min-height: 3em; }
+#citadel-caption b { color: var(--brass-hi); user-select: all; }
+#citadel-dialog label { display: block; margin-bottom: 6px; }
+.citadel-seed-row, .citadel-actions { display: flex; gap: 8px; }
+.citadel-seed-row { margin-bottom: 10px; }
+.citadel-seed-row input { flex: 1; min-width: 0; }
+.citadel-actions button { flex: 1; }
+#citadel-hint { margin: 12px 0 0; }
+button[aria-pressed="true"].choice { border-color: var(--brass-hi); color: var(--brass-hi); }
 #curses-dialog { width: 460px; max-width: calc(100vw - 32px); overflow: visible; }
 #curses-dialog h3 { margin: 0 0 6px; }
 #curses-dialog > p { margin: 0 0 10px; }

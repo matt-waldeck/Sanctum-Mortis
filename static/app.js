@@ -10,7 +10,7 @@ const BIOMES = {
   rust:   { ground: "#47281c", speck: "#5e3826", path: "#8a6440", edge: "#2b160f", rock: "#8e5a3c", label: "Rust desert" },
   blight: { ground: "#2b3524", speck: "#3d4a2f", path: "#5f5a3c", edge: "#171e13", rock: "#6c7a4a", label: "Blight marsh" },
 };
-const PROTOCOL = 7; // must match content.PROTOCOL on the server
+const PROTOCOL = 8; // must match content.PROTOCOL on the server
 const SIZE_LABELS = { small: "Small", medium: "Medium", large: "Large" };
 const MODES = { first: "Nearest the citadel", last: "Furthest back", strong: "Toughest" };
 
@@ -55,9 +55,10 @@ function handle(m) {
     case "rooms": renderRooms(m.rooms); break;
     case "room":
       if (m.you) { myName = m.you; $("chat-log").replaceChildren(); map = snap = prev = null; closePasswordDialog(); }
-      room = m; renderRoom();
+      room = m; if (m.you) restoreCitadel();
+      renderRoom();
       break;
-    case "left": room = null; roomPassword = null; map = snap = prev = null; show("lobby"); break;
+    case "left": room = null; roomPassword = null; map = snap = prev = null; closeCitadelDialog(); show("lobby"); break;
     case "start": startBattle(m.map); break;
     case "state": onState(m); break;
     case "chat": addChat(m.from, m.text); break;
@@ -155,6 +156,7 @@ function renderRoom() {
     v.hidden = host; (sel.closest(".dd") || sel).hidden = !host;
   }
   for (const d of dropdowns) d.sync();
+  renderCitadel();
   for (const box of document.querySelectorAll("#curse-list input")) { box.checked = st.curses.includes(box.dataset.curse); box.disabled = !host; }
   $("curse-count").textContent = st.curses.length ? `${st.curses.length} active` : "None";
   $("curses-edit").hidden = !host;
@@ -298,6 +300,70 @@ $("curses-done").onclick = closeCursesDialog;
 $("curses-dialog").onclick = e => { if (e.target === $("curses-dialog")) closeCursesDialog(); }; // a click on the backdrop
 $("curses-dialog").onclose = () => { openPop = null; applyPops(); };
 
+// Your citadel. In PvP every defender has one; elsewhere there is one shared citadel and it follows the host. A choice is: null
+// (automatic: random in PvP, the original otherwise), "classic" (the original), or a seed (the citadel generated from it). The seed is what
+// makes one reusable, so it is shown here and in the battle's map info. The choice is kept in this browser and sent again when joining a room.
+const CITADEL_KEY = "sanctum.citadel";
+const sameChoice = (a, b) => a === b;
+function savedCitadel() { // undefined when nothing is saved
+  try {
+    const v = localStorage.getItem(CITADEL_KEY);
+    if (v === "auto") return null;
+    if (v === "classic") return "classic";
+    if (/^\d{1,10}$/.test(v || "") && +v <= MAX_SEED) return +v;
+  } catch (e) { /* storage blocked */ }
+  return undefined;
+}
+let citadelLocal; // what the player just picked, shown at once until the server's room message agrees
+const citadelNow = () => citadelLocal !== undefined ? citadelLocal : room.citadels[room.players.indexOf(myName)];
+function setCitadel(v) {
+  citadelLocal = v;
+  send({ t: "citadel", design: v });
+  try { localStorage.setItem(CITADEL_KEY, v === null ? "auto" : String(v)); } catch (e) { /* kept for this visit only */ }
+  renderCitadel();
+}
+function restoreCitadel() { // called when joining a room
+  citadelLocal = undefined;
+  const v = savedCitadel();
+  if (v !== undefined && !sameChoice(v, room.citadels[room.players.indexOf(myName)])) setCitadel(v);
+}
+function renderCitadel() {
+  if (!room || !room.players.includes(myName)) return;
+  if (citadelLocal !== undefined && sameChoice(citadelLocal, room.citadels[room.players.indexOf(myName)])) citadelLocal = undefined; // the server agrees
+  const v = citadelNow(), pvp = room.settings.mode === "pvp", playing = room.status === "playing";
+  const colour = pvp ? PLAYER_COLOURS[room.colours[room.players.indexOf(myName)]] : "#c29b52"; // the shared citadel is brass
+  const g = $("citadel-canvas").getContext("2d"), random = v === null && pvp;
+  g.clearRect(0, 0, 46, 46);
+  $("citadel-qmark").hidden = !random;
+  if (!random) g.drawImage(window.SM.Terrain.citadelPicture("ash", colour, v === null ? "classic" : v), 0, 0);
+  const caption = typeof v === "number" ? ["A generated citadel. Its seed is ", el("b", { textContent: String(v) }), ". Keep it to use this one again."]
+    : v === "classic" ? ["The original citadel."]
+    : [pvp ? "Automatic: every battle gives you a new random citadel." : "Automatic: the original citadel."];
+  $("citadel-caption").replaceChildren(...caption);
+  $("citadel-summary").textContent = v === null ? "Automatic" : v === "classic" ? "Original" : `Seed ${v}`;
+  $("citadel-hint").textContent = pvp ? "In PvP every defender's citadel is drawn as they chose. The seed of yours is also under the map info during the battle."
+    : "Co-op, endless and solo battles share one citadel, and the host's choice is used.";
+  $("citadel-classic").setAttribute("aria-pressed", String(v === "classic")); $("citadel-auto").setAttribute("aria-pressed", String(v === null));
+  for (const id of ["citadel-use", "citadel-random", "citadel-classic", "citadel-auto", "citadel-seed"]) $(id).disabled = playing;
+  if (document.activeElement !== $("citadel-seed")) $("citadel-seed").value = typeof v === "number" ? v : "";
+}
+function closeCitadelDialog() { if ($("citadel-dialog").open) $("citadel-dialog").close(); }
+function useTypedCitadelSeed() {
+  const t = $("citadel-seed").value.trim();
+  if (!t) return;
+  if (+t > MAX_SEED) { $("citadel-caption").textContent = `A seed is a number up to ${MAX_SEED}.`; return; }
+  setCitadel(+t);
+}
+$("citadel-open").onclick = () => { renderCitadel(); $("citadel-dialog").showModal(); };
+$("citadel-close").onclick = closeCitadelDialog;
+$("citadel-dialog").onclick = e => { if (e.target === $("citadel-dialog")) closeCitadelDialog(); }; // a click on the backdrop
+$("citadel-random").onclick = () => setCitadel(Math.floor(Math.random() * (MAX_SEED + 1)));
+$("citadel-classic").onclick = () => setCitadel("classic");
+$("citadel-auto").onclick = () => setCitadel(null);
+$("citadel-use").onclick = useTypedCitadelSeed;
+$("citadel-seed").oninput = e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10); };
+$("citadel-seed").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); useTypedCitadelSeed(); } };
+
 // Joining a locked war room asks for its password first.
 let pwRoom = null;
 function openPasswordDialog(r) {
@@ -338,6 +404,8 @@ function refreshWorldInfo() {
   const label = snap && [...$("difficulty").options].find(o => o.value === snap.difficulty);
   $("world-diff").textContent = label ? label.text : (snap ? snap.difficulty : "");
   $("world-host").textContent = room ? room.host : "";
+  const mine = map && map.designs ? map.designs[map.citadels ? Math.max(0, meIndex()) : 0] : "classic"; // your citadel: a seed to save, or the original
+  $("world-citadel").textContent = Number.isFinite(mine) ? mine : "Original";
   const curses = (snap && snap.curses || []).map(k => content.curses[k]).filter(Boolean);
   $("world-curses").hidden = !curses.length;
   $("world-info").classList.toggle("has-curses", curses.length > 0);
@@ -347,6 +415,7 @@ function refreshWorldInfo() {
 
 // ---------------------------------------------------------------- battle state
 function startBattle(m) {
+  closeCitadelDialog();
   if (window.SanctumAudio) window.SanctumAudio.setMusic("sanctum");
   map = m; snap = prev = null; effects = []; flash = 0;
   buildKind = null; striking = false; selectedId = null; troopKind = null; tab = "towers";
@@ -907,7 +976,7 @@ function drawLiveCitadel(g, cx, cy, i, time) {
   const q = snap.players[i], colour = seatColour(i);
   g.save();
   if (q && !q.alive) g.globalAlpha = 0.35;
-  window.SM.Terrain.drawCitadel(g, cx, cy, colour, map.biome);
+  window.SM.Terrain.drawCitadel(g, cx, cy, colour, map.biome, (map.designs || [])[i]);
   g.restore();
   if (!q) return;
   window.SM.Effects.citadelLabel(g, cx, cy, Math.max(0, q.hp) / content.pvpHealth, q.name, colour, q.alive, showCitadelNames());

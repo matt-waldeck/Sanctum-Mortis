@@ -373,10 +373,15 @@ function drawGate(g, map, x, y, biome) {
   const [px, py] = gatePixel(map, x, y);
   g.drawImage(gateCanvas(biome), px - GATE / 2, py - GATE / 2);
 }
+// The picture for a citadel design: "classic" (or nothing) is the original above, a whole number is the citadel generated from that
+// seed by citadels.js. Both are CIT pixels square with the same middle, so either goes anywhere the other does.
+function citadelPicture(biome, owner, design) {
+  return Number.isFinite(design) ? window.SM.Citadels.canvas(biome, owner, design) : citadelCanvas(biome, owner);
+}
 // Draw a citadel for the tile (tx, ty); g may have any transform (it is reset and restored).
-function drawCitadel(g, tx, ty, owner, biome) {
+function drawCitadel(g, tx, ty, owner, biome, design = "classic") {
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
-  g.drawImage(citadelCanvas(biome, owner), Math.round((tx + 0.5) * PX) - CIT_C, Math.round((ty + 0.5) * PX) - CIT_C);
+  g.drawImage(citadelPicture(biome, owner, design), Math.round((tx + 0.5) * PX) - CIT_C, Math.round((ty + 0.5) * PX) - CIT_C);
   g.restore();
 }
 
@@ -399,10 +404,10 @@ function render(map, opts = {}) {
   if (map.citadels) for (const [x, y] of map.gates || []) drawGate(g, map, x, y, biome);
   else {
     for (const path of map.paths || []) drawGate(g, map, path[0][0], path[0][1], biome);
-    if (map.citadel) drawCitadel(g, map.citadel[0], map.citadel[1], opts.citadelColour || "#c29b52", biome);
+    if (map.citadel) drawCitadel(g, map.citadel[0], map.citadel[1], opts.citadelColour || "#c29b52", biome, (map.designs || [])[0]);
   }
   return { base, water: paintWater(map, U, seed), deck: paintDeck(map, U, biome, seed) };
 }
 
-window.SM.Terrain = { render, drawGate, drawCitadel, OBSTACLES, DECKS, WATER_FRAMES };
+window.SM.Terrain = { render, drawGate, drawCitadel, citadelPicture, OBSTACLES, DECKS, WATER_FRAMES };
 })();

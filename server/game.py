@@ -78,8 +78,24 @@ class Enemy:
         self.dead = False
 
 
+def citadel_designs(map_seed, names, pvp, choices):
+    """What each citadel on the map looks like: "classic" (the original) or the seed of a generated one, in citadel order.
+
+    `choices` maps a player's name to what they picked: None for automatic, "classic", or a seed. In PvP every seat has a citadel and
+    automatic means a random one, made from the map seed so a replayed map brings the same citadels back. Otherwise there is one shared
+    citadel and it takes the host's pick (the first name), automatic meaning the original. Drawing a seed is the client's job.
+    """
+    for choice in choices.values():
+        if not (choice is None or choice == "classic" or (isinstance(choice, int) and not isinstance(choice, bool) and 0 <= choice <= C.MAX_SEED)):
+            raise ValueError("Bad citadel.")
+    if not pvp:
+        pick = choices.get(names[0])
+        return ["classic" if pick is None else pick]
+    return [random.Random(f"citadel:{map_seed}:{i}").randint(0, C.MAX_SEED) if choices.get(n) is None else choices[n] for i, n in enumerate(names)]
+
+
 class Game:
-    def __init__(self, names, seed=None, difficulty="veteran", map_options=None, mode="campaign", curses=(), colours=None):
+    def __init__(self, names, seed=None, difficulty="veteran", map_options=None, mode="campaign", curses=(), colours=None, citadels=None):
         if mode not in C.MODES:
             raise ValueError(f"Unknown mode: {mode}.")
         if any(c not in C.CURSES for c in curses):
@@ -94,6 +110,7 @@ class Game:
         self.difficulty = difficulty
         self.map = mapgen.generate(seed, map_options, players=len(names) if self.pvp else None)
         self.rng = random.Random(self.map["seed"])  # breakdowns; same map seed, same luck
+        self.map["designs"] = citadel_designs(self.map["seed"], names, self.pvp, citadels or {})
         colours = colours or {}  # name -> palette index; a seat without one gets the colour of its number
         if any(c not in range(len(C.PALETTE)) for c in colours.values()) or len(set(colours.values())) < len(colours):
             raise ValueError("Bad colours.")

@@ -86,6 +86,7 @@
       <div class="room-col">
         <h3>Defenders</h3>
         <ul id="room-players" class="list"></ul>
+        <div id="citadel-row"><button type="button" id="citadel-open">Your citadel&hellip;</button><span id="citadel-summary" class="muted"></span></div>
         <div id="room-chat"></div>
       </div>
     </div>
@@ -107,6 +108,7 @@
           <dt>Difficulty</dt><dd id="world-diff"></dd>
           <dt>Host</dt><dd id="world-host"></dd>
           <dt>Seed</dt><dd id="world-seed"></dd>
+          <dt>Citadel</dt><dd id="world-citadel"></dd>
         </dl>
         <div id="world-curses" hidden>
           <h4>Curses</h4>
@@ -190,6 +192,24 @@
   </form>
 </dialog>
 
+<dialog id="citadel-dialog" aria-labelledby="citadel-title">
+  <div class="dialog-head"><h3 id="citadel-title">Your citadel</h3>
+    <button type="button" id="citadel-close" class="close" aria-label="Close">&times;</button></div>
+  <div class="citadel-view"><canvas id="citadel-canvas" width="46" height="46"></canvas><span id="citadel-qmark" hidden>?</span></div>
+  <p id="citadel-caption"></p>
+  <label for="citadel-seed">Seed</label>
+  <div class="citadel-seed-row">
+    <input id="citadel-seed" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Type a seed to use it">
+    <button type="button" id="citadel-use">Use</button>
+  </div>
+  <div class="citadel-actions">
+    <button type="button" id="citadel-random">Random</button>
+    <button type="button" id="citadel-classic">Original</button>
+    <button type="button" id="citadel-auto">Automatic</button>
+  </div>
+  <p id="citadel-hint" class="muted small"></p>
+</dialog>
+
 <dialog id="curses-dialog">
   <h3>Curses</h3>
   <p class="muted small">Extra challenges for this battle.</p>
@@ -238,6 +258,7 @@
 <script src="pixel.js"></script>
 <script src="palette.js"></script>
 <script src="sprites.js"></script>
+<script src="citadels.js"></script>
 <script src="terrain.js"></script>
 <script src="towers.js"></script>
 <script src="units.js"></script>

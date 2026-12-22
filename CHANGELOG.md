@@ -27,6 +27,15 @@ the server sends far less data.
   refuses anything else, and `start` can carry a seed for one battle like its other options.
 - **The gauge only shows tracks a tower has.** A Tithe Shrine shows one row, a Null Obelisk two, instead of dim slots for upgrades they
   can never buy. (The upgrade panel already left those buttons out.)
+- **Generated citadels.** Every defender can have a citadel made from a seed (`static/citadels.js`): the seed picks the floor, the four
+  corner towers, the keep, an emblem, a door, the materials and the roof colour, so the same seed gives the same citadel on every
+  machine. Each keeps the original's footprint, its owner-coloured border and owner-coloured pennants, so whose citadel it is still
+  reads at a glance. "Your citadel..." in the war room opens a window with a large preview, a seed box, and Random, Original and
+  Automatic buttons. Automatic means a different random citadel for every seat in PvP, made from the map seed so a replayed map brings
+  the same ones back, and the original citadel in every other mode. Outside PvP there is one shared citadel and it follows the host's
+  choice. The choice is kept in the browser and sent again on joining a room; the map info shows the seed of your citadel in the
+  battle, so a random one you like can be reused. New `citadel` message and `citadels` field in `room`; `map.designs` lists what each
+  citadel looks like; the protocol is now 8.
 - **Pixel renderer foundation (step 1 of the graphics rework).** The battlefield is now drawn into a fixed low-resolution buffer,
   16 pixels per tile, and scaled up to the screen without smoothing. The scale is the largest whole number that fills at least
   80% of the space the map could take; otherwise (small windows, or a whole number that would leave a wide border) it uses the exact

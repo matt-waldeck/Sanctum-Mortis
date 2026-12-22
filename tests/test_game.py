@@ -306,6 +306,27 @@ class PvpMapTests(unittest.TestCase):
                 mapgen.generate(1, players=bad)
 
 
+class CitadelDesignTests(unittest.TestCase):
+    def test_co_op_takes_the_hosts_pick_and_defaults_to_the_original(self):
+        self.assertEqual(Game(["a", "b"], seed=1).map["designs"], ["classic"])
+        self.assertEqual(Game(["a", "b"], seed=1, citadels={"a": 99, "b": 5}).map["designs"], [99])
+        self.assertEqual(Game(["a", "b"], seed=1, citadels={"a": "classic", "b": 5}).map["designs"], ["classic"])
+
+    def test_pvp_seats_get_their_pick_or_a_random_design_that_follows_the_map_seed(self):
+        a = Game(["a", "b", "c"], seed=4, mode="pvp", citadels={"b": "classic", "c": 1234}).map["designs"]
+        self.assertEqual(a[1:], ["classic", 1234])
+        self.assertIsInstance(a[0], int)
+        self.assertEqual(Game(["a", "b", "c"], seed=4, mode="pvp").map["designs"][0], a[0])  # same seed, same design
+        self.assertNotEqual(Game(["a", "b", "c"], seed=5, mode="pvp").map["designs"][0], a[0])
+        designs = Game(["a", "b", "c", "d"], seed=4, mode="pvp").map["designs"]
+        self.assertEqual(len(set(designs)), 4)  # each seat is different
+
+    def test_bad_citadel_picks_are_refused(self):
+        for bad in (-1, 2**31, 1.5, True, "x"):
+            with self.assertRaises(ValueError):
+                Game(["a"], seed=1, citadels={"a": bad})
+
+
 class PvpRuleTests(unittest.TestCase):
     def test_needs_two_to_six_players(self):
         for n in (1, 7):

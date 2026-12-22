@@ -330,6 +330,37 @@ class NetTests(unittest.IsolatedAsyncioTestCase):
         second = (await bob.expect("start"))["map"]
         self.assertEqual(first, second)  # the same seed and options make the same map
 
+    async def test_citadel_choices_are_validated_shared_and_resolved_when_the_battle_starts(self):
+        ann, bob = await self.client("Ann"), await self.client("Bob")
+        ann.send(t="create")
+        room = await ann.expect("room")
+        self.assertEqual(room["citadels"], [None])  # automatic until a player picks
+        for bad in (-1, 2**31, "12ab", 1.5, True, [1]):
+            ann.send(t="citadel", design=bad)
+            self.assertIn("seed", (await ann.expect("error"))["msg"])
+        ann.send(t="citadel", design=" 4242 ")
+        await ann.expect("room", lambda m: m["citadels"] == [4242])
+        ann.send(t="citadel", design="Classic")
+        await ann.expect("room", lambda m: m["citadels"] == ["classic"])
+        ann.send(t="citadel", design=None)
+        await ann.expect("room", lambda m: m["citadels"] == [None])
+        ann.send(t="citadel", design=77)
+        await ann.expect("room", lambda m: m["citadels"] == [77])
+        ann.send(t="start")  # a shared citadel in co-op: the host's pick
+        started = (await ann.expect("start"))["map"]
+        self.assertEqual(started["designs"], [77])
+        ann.send(t="citadel", design=5)
+        self.assertIn("before the battle", (await ann.expect("error"))["msg"])
+        # PvP: a pick is kept, automatic seats get random ones, and the same map seed brings the same ones back
+        bob.send(t="create"); bob_room = (await bob.expect("room"))["id"]
+        cat = await self.client("Cat")
+        cat.send(t="join", room=bob_room); await cat.expect("room")
+        bob.send(t="citadel", design="classic"); await bob.expect("room", lambda m: m["citadels"] == ["classic", None])
+        bob.send(t="start", mode="pvp", seed=31337)
+        first = (await bob.expect("start"))["map"]["designs"]
+        self.assertEqual(first[0], "classic")
+        self.assertIsInstance(first[1], int)
+
     async def test_private_rooms_need_the_password(self):
         ann, bob, cal = await self.client("Ann"), await self.client("Bob"), await self.client("Cal")
         ann.send(t="create")

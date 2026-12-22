@@ -2,7 +2,8 @@
 
 # Bump when the messages between client and server change in a way an old app.js
 # cannot cope with. The server sends it in `welcome`; the client warns on a mismatch.
-PROTOCOL = 7
+PROTOCOL = 8
+MAX_SEED = 2**31 - 1  # the biggest map or citadel seed: what the generators can produce, so any seed shown in a battle can be typed back in
 MAX_WAVES = 20
 MODES = ("campaign", "endless", "pvp")  # campaign wins at MAX_WAVES; endless only ends in defeat; pvp is last citadel standing
 MAX_PLAYERS = 6

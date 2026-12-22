@@ -62,6 +62,7 @@ class Session:
         self.name = None
         self.room = None
         self.colour = None  # index into C.PALETTE while in a room
+        self.citadel = None  # None: automatic; "classic": the original citadel; a number: the citadel made from that seed
         self.tokens = 40.0
         self.last_msg = time.monotonic()
 
@@ -86,7 +87,7 @@ def _clean_curses(value):
     return [k for k in C.CURSES if k in value]
 
 
-MAX_SEED = 2**31 - 1  # what mapgen.new_seed() can produce, so every seed shown in a battle can be typed back in
+MAX_SEED = C.MAX_SEED
 
 
 def _clean_seed(value):
@@ -101,6 +102,14 @@ def _clean_seed(value):
     if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_SEED:
         raise Rejected(f"A seed is a whole number from 0 to {MAX_SEED}, or empty for a random map.")
     return value
+
+
+def _clean_citadel(value):
+    """A player's citadel choice: None for the automatic one (random in PvP, the original otherwise), "classic" for the original,
+    or a seed for a generated one."""
+    if isinstance(value, str) and value.strip().casefold() == "classic":
+        return "classic"
+    return _clean_seed(value)
 
 
 class Room:
@@ -169,6 +178,7 @@ class Room:
         return {"t": "room", "id": self.id, "title": self.title, "host": self.host,
                 "status": self.status, "players": [s.name for s in self.members],
                 "colours": [s.colour for s in self.members],
+                "citadels": [s.citadel for s in self.members],
                 "settings": self.settings, "locked": self.settings["privacy"] == "private"}
 
     def system(self, text):
@@ -188,7 +198,8 @@ class Room:
     def start(self, difficulty="veteran", map_options=None, mode="campaign", curses=(), seed=None):
         self.stop()
         self.game = Game([s.name for s in self.members], seed=seed, difficulty=difficulty, map_options=map_options, mode=mode,
-                         curses=curses, colours={s.name: s.colour for s in self.members})
+                         curses=curses, colours={s.name: s.colour for s in self.members},
+                         citadels={s.name: s.citadel for s in self.members})
         log.info("room %s: battle started, seed %s, mode=%s, %s curses=%s", self.id, self.game.map["seed"], mode,
                  " ".join(f"{k}={v}" for k, v in self.game.map["options"].items()), ",".join(curses) or "none")
         self.broadcast(self.info())
@@ -314,6 +325,11 @@ class Lobby:
             if any(m is not s and m.colour == colour for m in room.members):
                 raise Rejected("Another defender has that colour.")
             s.colour = colour
+            return room.broadcast(room.info())
+        if kind == "citadel":
+            if room.status == "playing":
+                raise Rejected("Citadels are chosen before the battle begins.")
+            s.citadel = _clean_citadel(msg.get("design"))
             return room.broadcast(room.info())
         if kind == "settings":
             if s.name != room.host:
