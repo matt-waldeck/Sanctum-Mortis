@@ -4,7 +4,7 @@ Read this first when picking the project up, whether you are a person or an AI
 assistant. [MANIFEST.md](MANIFEST.md) says what each file is. [README.md](../README.md)
 is for people running and playing the game.
 
-State described here: 15 December 2026, version 2.0.0 (in progress) (see `CHANGELOG.md`).
+State described here: 23 December 2026, version 2.0.0 (see `CHANGELOG.md`).
 
 ---
 
@@ -323,8 +323,8 @@ values), read it in `generate` / `_try_generate`, add a row next to
 JSON text frames over one WebSocket at `/ws`. Every message has a type in `t`.
 Client and server ship together. The only version check is `content.PROTOCOL`, sent in `welcome` as `protocol`;
 `app.js` has a matching `const PROTOCOL` and shows a red banner (`#stale`) if they differ. **Bump both when a
-message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py` checks they agree. The protocol is 7 since the v2.0.0 efficiency pass
-(changed-only `state`, below). Connections negotiate `permessage-deflate` when the browser offers it; that is transparent to the messages.
+message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py` checks they agree. The protocol is 8: 7 came with the v2.0.0 efficiency pass
+(changed-only `state`, below), 8 with the `citadel` message and the `citadels` and `designs` fields (citadel designs, below). Connections negotiate `permessage-deflate` when the browser offers it; that is transparent to the messages.
 
 ### Client to server
 
@@ -334,10 +334,11 @@ message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py`
 | `create` | | Creates a room and joins it. |
 | `join` | `room` (int), `password` (string, optional) | Refused with "Wrong password." for a private room; a solo room refuses everyone except a player already seated in its running battle. |
 | `colour` | `colour` (int, an index into the palette) | Any member, not while a battle is running. Refused if another member has it. |
-| `settings` | any of `difficulty`, `mode`, `map` (object), `curses` (list of ids from `content.CURSES`, duplicates allowed, stored in curse order), `privacy` (`public`, `private`, `solo`), `password` | Host only, not while a battle is running. Validated as a whole: a refused message changes nothing. `private` needs a password (1 to 32 characters) in this message or already set. Leaving `private` forgets the password. |
+| `citadel` | `design`: `null` (automatic), `"classic"` (the original) or a citadel seed (int or digit string, 0 to `content.MAX_CITADEL_SEED`) | Any member, not while a battle is running. Kept on the session (`Session.citadel`), copied into the battle at `start`; see Citadel designs. |
+| `settings` | any of `difficulty`, `mode`, `map` (object), `curses` (list of ids from `content.CURSES`, duplicates allowed, stored in curse order), `privacy` (`public`, `private`, `solo`), `password`, `seed` (a whole number 0 to `content.MAX_SEED`, or empty or null for a new random map each battle) | Host only, not while a battle is running. Validated as a whole: a refused message changes nothing. `private` needs a password (1 to 32 characters) in this message or already set. Leaving `private` forgets the password. |
 | `leave` | | |
 | `chat` | `text` | Whitespace collapsed, cut at 200 characters. |
-| `start` | `difficulty`, `mode` (`campaign`, `endless` or `pvp`), `map` (object, e.g. `{"size": "large"}`), `curses` (list), all optional | Host only. Also restarts after a finished battle. Missing fields take the room's `settings` (veteran, campaign, medium until the host changes them); fields present override them for this battle only. Unknown values or keys are rejected with an `error`. The browser sends none and relies on the room's settings. |
+| `start` | `difficulty`, `mode` (`campaign`, `endless` or `pvp`), `map` (object, e.g. `{"size": "large"}`), `curses` (list), `seed`, all optional | Host only. Also restarts after a finished battle. Missing fields take the room's `settings` (veteran, campaign, medium until the host changes them); fields present override them for this battle only. Unknown values or keys are rejected with an `error`. The browser sends none and relies on the room's settings. |
 | `build` | `kind`, `x`, `y` (ints) | |
 | `repair` | `id` (int) | pays to fix a broken tower |
 | `upgrade` | `id` (int), `track` (`speed` or `power`) | |
@@ -355,9 +356,9 @@ message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py`
 |---|---|
 | `welcome` | `name`, `protocol`, `content` (towers, enemies, maxWaves, maxPlayers, sellRefund, relicBonus, strikeCooldown, strikeRadius) |
 | `rooms` | `rooms`: `[{id, title, players, status, wave, locked}]`, sent to clients not in a room. Solo rooms are left out. `locked` means private. |
-| `room` | `id`, `title`, `host`, `status` (`waiting`, `playing`, `over`), `players`, `colours` (palette index for each of `players`, same order), `settings` (`difficulty`, `mode`, `map`, `privacy`, `curses`), `locked`; `you` on the joiner's first copy. The password is never sent. |
+| `room` | `id`, `title`, `host`, `status` (`waiting`, `playing`, `over`), `players`, `colours` (palette index for each of `players`, same order), `citadels` (each player's pick, same order: `null`, `"classic"` or a seed), `settings` (`difficulty`, `mode`, `map`, `privacy`, `curses`, `seed`), `locked`; `you` on the joiner's first copy. The password is never sent. |
 | `left` | |
-| `start` | `map`: `{w, h, tiles[], paths[][[x,y]], citadel[x,y], seed, biome, name}` |
+| `start` | `map`: `{w, h, tiles[], paths[][[x,y]], citadel[x,y], seed, biome, name, designs}` |
 | `state` | see below |
 | `chat` | `from` (`null` for system lines), `text` |
 | `error` | `msg` |
@@ -508,6 +509,16 @@ connected.
   welcome; the first six are the defaults, handed out in order). The server keeps it on the session (`Session.colour`)
   and copies it to the seat at `start` (`Player.colour`), so the battle never recolours; the client draws everything
   through `seatColour(i)` from `snap.players[i].colour`. Add a colour by appending to `PALETTE`.
+- Citadel designs: a citadel is `"classic"` (the original, painted in `terrain.js`) or a whole-number seed that `static/citadels.js`
+  turns into a picture (floor, corner towers, keep, emblem, door, materials). The server only handles seeds, never the art. Each
+  player picks in the room (`citadel` message; `null` is automatic) and `game.citadel_designs` resolves the picks when the battle
+  starts into `map.designs`, one entry per citadel: in PvP automatic gives each seat a random seed derived from the map seed (so a
+  replayed map brings the same citadels), elsewhere there is one shared citadel that follows the host (the first name) and automatic
+  means the original. **Seeds are versioned.** The generator is a list of frozen versions (`GENERATORS` in `citadels.js`); version N
+  owns the seeds from N * 2^31 up, so a saved seed keeps making the same citadel. Never edit a shipped version: copy it as the next
+  entry, raise `content.CITADEL_VERSIONS` to match, and Random and automatic will use the new one. `tests/test_browser.py` holds
+  fingerprints of a few seeds that fail if a shipped version changes, and checks the client and server agree on the version count.
+  Map seeds are not versioned: changing `mapgen.py` or the rules changes what an old map seed makes.
 
 ---
 

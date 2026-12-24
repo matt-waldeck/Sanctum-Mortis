@@ -4,8 +4,15 @@
 // SM.Citadels.canvas(biome, owner, seed) is a citadel picture, 46 by 46 pixels like the original (terrain.js draws that one), made
 // from a whole-number seed: the same seed always makes the same citadel, on every machine, so a seed can be shared or saved and
 // reused later. The seed picks a floor, the corner towers, the keep in the middle, an emblem and a door, plus the materials and the
-// roof colour. Each part is one small painter below, so a new tower or keep style is one more entry in its table (the seed then
-// maps to the new list, which changes which citadel an old seed makes, so add styles rarely).
+// roof colour.
+//
+// VERSIONS. A seed someone has saved must make the same citadel for ever, but adding a tower or keep style (or changing how one is
+// painted) changes what a seed means. So the generator is versioned and the version lives in the seed: generator N owns the seeds
+// from N * SEED_SPAN up to (N + 1) * SEED_SPAN - 1, and today's is generator 0, which owns 0 to 2147483647. To change the look, never
+// edit a shipped generator: copy it as the next entry in GENERATORS and change the copy. Seeds from Random and from Automatic in PvP
+// are drawn from the newest one; every older seed keeps working exactly as it did. The server must know how many generators there are
+// (CITADEL_VERSIONS in content.py, which a test keeps in step with this file) so it accepts the whole range. tests/test_browser.py
+// holds a fingerprint of citadels from a few seeds, so an accidental edit to a shipped generator fails a test.
 //
 // Every design keeps the same footprint as the original and the same two-pixel border in the owner's colour, and flies owner-coloured
 // pennants, so whose citadel it is stays easy to read whatever the design.
@@ -33,7 +40,7 @@ const STONES = { steel: ["u", "v", "w"], bone: ["L", "M", "N"], violet: ["X", "Y
 // Roof and cap colours as [dark, mid, lit]; "owner" follows the player's colour.
 const CAPS = { blood: ["G", "H", "I"], brass: ["B", "C", "D"], owner: ["5", "6", "7"], cyan: ["P", "Q", "R"], ember: ["2", "3", "4"] };
 
-function design(seed) {
+function designV0(seed) {
   const r = rng(seed);
   return {
     floor: pick(r, ["flag", "flag", "slab", "check", "rubble"]), floorStone: pick(r, ["steel", "steel", "bone", "violet"]),
@@ -46,14 +53,14 @@ function design(seed) {
   };
 }
 
-function paint(g, C, d) {
+function paintV0(g, C, d) {
   const st = name => STONES[name].map(k => C[k]), cap = name => CAPS[name].map(k => C[k]);
   const rect = (x, y, w, h, colour) => { g.fillStyle = colour; g.fillRect(x, y, w, h); };
   const outline = (x, y, w, h) => { rect(x, y, w, 1, C[0]); rect(x, y + h - 1, w, 1, C[0]); rect(x, y, 1, h, C[0]); rect(x + w - 1, y, 1, h, C[0]); };
   const poly = (pts, colour) => { pixelPoly(g, pts, colour); pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; pixelLine(g, p[0], p[1], q[0], q[1], C[0]); }); };
   const stamp = (ox, oy, rows, colour) => rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === "#") rect(ox + x, oy + y, 1, 1, colour); }));
   const pennant = (x, y) => { rect(x, y, 1, 6, C[0]); rect(x + 1, y, 3, 1, C[7]); rect(x + 1, y + 1, 2, 1, C[6]); rect(x + 1, y + 2, 1, 1, C[6]); };
-  const [fd, fm, fl] = st(d.floorStone), [kd, km, kl] = st(d.keepStone), [td, tm, tl] = st(d.towerStone), [rd, rm, rl] = cap(d.roof), [cd, cm, cl] = cap(d.cap);
+  const [fd, fm, fl] = st(d.floorStone), [kd, km, kl] = st(d.keepStone), [td, tm, tl] = st(d.towerStone), [, rm, rl] = cap(d.roof), [cd, cm, cl] = cap(d.cap);
 
   g.fillStyle = C[0]; // shadow, dithered
   for (let y = 4; y < SIZE; y++) for (let x = 4; x < SIZE; x++) if (!((x + y) & 1)) g.fillRect(x, y, 1, 1);
@@ -106,7 +113,6 @@ function paint(g, C, d) {
 
   // ---- the keep, centred on (M, M)
   const c = M;
-  const lit = (x0, x1, y0, y1, colour) => rect(x0, y0, x1 - x0, y1 - y0, colour); // the lit left half of a building
   const door = (bottom) => {
     if (d.door === "arch") { rect(c - 4, bottom - 5, 9, 6, C[0]); pixelDisc(g, c, bottom - 5, 4, C[0]); }
     else if (d.door === "square") { rect(c - 3, bottom - 7, 7, 8, C[0]); rect(c - 2, bottom - 6, 5, 7, kd); rect(c, bottom - 6, 1, 7, C[0]); }
@@ -164,21 +170,34 @@ function paint(g, C, d) {
   door(doorAt);
 }
 
+const SEED_SPAN = 2 ** 31; // how many seeds each generator version owns
+const GENERATORS = [{ design: designV0, paint: paintV0 }]; // append only: see VERSIONS above
+const MAX_SEED = GENERATORS.length * SEED_SPAN - 1;
+// The generator and the seed within it for a seed. A seed beyond the newest generator (from a newer build) is drawn by the newest one.
+function split(seed) {
+  seed = Math.min(Math.max(0, Math.trunc(+seed) || 0), MAX_SEED);
+  const version = Math.floor(seed / SEED_SPAN);
+  return { version, inner: seed - version * SEED_SPAN };
+}
+function design(seed) { const { version, inner } = split(seed); return GENERATORS[version].design(inner); }
+// A random seed from the newest generator.
+function randomSeed() { return (GENERATORS.length - 1) * SEED_SPAN + Math.floor(Math.random() * SEED_SPAN); }
+
 const cache = new Map();
 // A citadel picture for a whole-number seed. biome and owner (a CSS colour) pick the palette.
 function canvas(biome, owner, seed) {
-  seed = Math.abs(Math.trunc(+seed)) | 0;
-  const key = `${biome}|${owner}|${seed}`;
+  const { version, inner } = split(seed);
+  const key = `${biome}|${owner}|${version}|${inner}`;
   let c = cache.get(key);
   if (c) return c;
   if (cache.size > 300) cache.clear(); // a player flicking through seeds should not grow this for ever
   c = document.createElement("canvas"); c.width = c.height = SIZE;
   const pal = Palette.variant(biome, owner), C = {};
   for (const [glyph, css] of pal.css) C[glyph] = css;
-  paint(c.getContext("2d"), C, design(seed));
+  GENERATORS[version].paint(c.getContext("2d"), C, GENERATORS[version].design(inner));
   cache.set(key, c);
   return c;
 }
 
-window.SM.Citadels = { canvas, design, SIZE, MIDDLE: M };
+window.SM.Citadels = { canvas, design, randomSeed, SEED_SPAN, MAX_SEED, VERSIONS: GENERATORS.length, SIZE, MIDDLE: M };
 })();

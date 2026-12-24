@@ -310,7 +310,7 @@ function savedCitadel() { // undefined when nothing is saved
     const v = localStorage.getItem(CITADEL_KEY);
     if (v === "auto") return null;
     if (v === "classic") return "classic";
-    if (/^\d{1,10}$/.test(v || "") && +v <= MAX_SEED) return +v;
+    if (/^\d{1,12}$/.test(v || "") && +v <= window.SM.Citadels.MAX_SEED) return +v;
   } catch (e) { /* storage blocked */ }
   return undefined;
 }
@@ -324,6 +324,7 @@ function setCitadel(v) {
 }
 function restoreCitadel() { // called when joining a room
   citadelLocal = undefined;
+  if (room.status === "playing") return; // joined a battle already under way: the server only takes a pick between battles
   const v = savedCitadel();
   if (v !== undefined && !sameChoice(v, room.citadels[room.players.indexOf(myName)])) setCitadel(v);
 }
@@ -351,17 +352,18 @@ function closeCitadelDialog() { if ($("citadel-dialog").open) $("citadel-dialog"
 function useTypedCitadelSeed() {
   const t = $("citadel-seed").value.trim();
   if (!t) return;
-  if (+t > MAX_SEED) { $("citadel-caption").textContent = `A seed is a number up to ${MAX_SEED}.`; return; }
+  const max = window.SM.Citadels.MAX_SEED;
+  if (+t > max) { $("citadel-caption").textContent = `A seed is a number up to ${max}.`; return; }
   setCitadel(+t);
 }
 $("citadel-open").onclick = () => { renderCitadel(); $("citadel-dialog").showModal(); };
 $("citadel-close").onclick = closeCitadelDialog;
 $("citadel-dialog").onclick = e => { if (e.target === $("citadel-dialog")) closeCitadelDialog(); }; // a click on the backdrop
-$("citadel-random").onclick = () => setCitadel(Math.floor(Math.random() * (MAX_SEED + 1)));
+$("citadel-random").onclick = () => setCitadel(window.SM.Citadels.randomSeed());
 $("citadel-classic").onclick = () => setCitadel("classic");
 $("citadel-auto").onclick = () => setCitadel(null);
 $("citadel-use").onclick = useTypedCitadelSeed;
-$("citadel-seed").oninput = e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10); };
+$("citadel-seed").oninput = e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 12); };
 $("citadel-seed").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); useTypedCitadelSeed(); } };
 
 // Joining a locked war room asks for its password first.

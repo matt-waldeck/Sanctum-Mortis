@@ -321,6 +321,12 @@ class CitadelDesignTests(unittest.TestCase):
         designs = Game(["a", "b", "c", "d"], seed=4, mode="pvp").map["designs"]
         self.assertEqual(len(set(designs)), 4)  # each seat is different
 
+    def test_automatic_citadels_come_from_the_newest_generator(self):
+        newest = (C.CITADEL_VERSIONS - 1) * C.CITADEL_SPAN
+        for seed in range(30):
+            for design in Game(["a", "b", "c"], seed=seed, mode="pvp").map["designs"]:
+                self.assertTrue(newest <= design < newest + C.CITADEL_SPAN)
+
     def test_bad_citadel_picks_are_refused(self):
         for bad in (-1, 2**31, 1.5, True, "x"):
             with self.assertRaises(ValueError):

@@ -22,6 +22,8 @@ except ImportError:  # pragma: no cover
     sync_playwright = None
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from server import content as C  # noqa: E402
 
 
 def free_port():
@@ -185,6 +187,31 @@ class PixelRendererTest(unittest.TestCase):
         self.assertEqual(result["frames"], 2)                         # the animation has two different frames
         self.assertNotEqual(result["ashGround"], result["desertGround"])
         self.assertGreater(result["glyphs"], 40)
+        self.assertEqual(self.errors, [])
+
+    def test_generated_citadels_never_change_and_client_and_server_agree_on_versions(self):
+        # These fingerprints are of citadels people may have saved the seeds of. If one changes you edited a shipped generator in
+        # static/citadels.js: undo that and add a new generator version instead (see VERSIONS at the top of that file).
+        expected = {"0": 2690027313, "1": 2652716411, "42": 3366520774, "31337": 3948896213, "1233570554": 372915674,
+                    "2147483647": 2256701266, "desert": 2855448370}
+        page = self.open_battle(1000, 700)
+        result = page.evaluate("""() => {
+          const fnv = c => { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let h = 0x811c9dc5;
+            for (let i = 0; i < d.length; i++) { h ^= d[i]; h = Math.imul(h, 16777619) >>> 0; } return h; };
+          const out = {}; for (const s of [0, 1, 42, 31337, 1233570554, 2147483647]) out[s] = fnv(SM.Citadels.canvas("ash", "#4fa3c7", s));
+          out.desert = fnv(SM.Citadels.canvas("desert", "#b4524a", 42));
+          return { prints: out, versions: SM.Citadels.VERSIONS, span: SM.Citadels.SEED_SPAN, max: SM.Citadels.MAX_SEED,
+                   random: Array.from({ length: 50 }, () => SM.Citadels.randomSeed()), size: [SM.Citadels.canvas("ash", "#fff", 5).width, SM.Citadels.canvas("ash", "#fff", 5).height],
+                   beyond: SM.Citadels.canvas("ash", "#4fa3c7", 2 ** 40) === SM.Citadels.canvas("ash", "#4fa3c7", SM.Citadels.MAX_SEED) };
+        }""")
+        self.assertEqual(result["prints"], expected)
+        self.assertEqual(result["versions"], C.CITADEL_VERSIONS)
+        self.assertEqual(result["span"], C.CITADEL_SPAN)
+        self.assertEqual(result["max"], C.MAX_CITADEL_SEED)
+        newest = (C.CITADEL_VERSIONS - 1) * C.CITADEL_SPAN
+        self.assertTrue(all(newest <= r < newest + C.CITADEL_SPAN for r in result["random"]))  # Random uses the newest generator
+        self.assertEqual(result["size"], [46, 46])
+        self.assertTrue(result["beyond"])  # a seed from a newer build is drawn by the newest generator here, not an error
         self.assertEqual(self.errors, [])
 
     def test_terrain_painter(self):

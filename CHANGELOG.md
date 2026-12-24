@@ -1,10 +1,10 @@
 # Changelog
 
-## 2.0.0 (in progress)
+## 2.0.0 (2026-12-23)
 
 The pixel-art release. Everything you see and hear is new: the battlefield, towers, enemies, effects, interface and sound are drawn
 and synthesised in code, in one dark pixel style, with no image or audio files made outside the project. Game rules and
-balance are unchanged, so 1.3 and 2.0 play the same. The network protocol moves from 6 to 7 (see the efficiency item below), and
+balance are unchanged, so 1.3 and 2.0 play the same. The network protocol moves from 6 to 8 (see the efficiency and citadel items below), and
 the server sends far less data.
 
 - **Interface polish.** The login panel's stepped arch now carries the same triple border as every other panel (it is built from four
@@ -35,7 +35,8 @@ the server sends far less data.
   the same ones back, and the original citadel in every other mode. Outside PvP there is one shared citadel and it follows the host's
   choice. The choice is kept in the browser and sent again on joining a room; the map info shows the seed of your citadel in the
   battle, so a random one you like can be reused. New `citadel` message and `citadels` field in `room`; `map.designs` lists what each
-  citadel looks like; the protocol is now 8.
+  citadel looks like; the protocol is now 8. **Seeds carry the generator's version**, so they keep making the same citadel when new
+  tower or keep styles are added later: the generator is a list of frozen versions and a test fails if a shipped one is edited.
 - **Pixel renderer foundation (step 1 of the graphics rework).** The battlefield is now drawn into a fixed low-resolution buffer,
   16 pixels per tile, and scaled up to the screen without smoothing. The scale is the largest whole number that fills at least
   80% of the space the map could take; otherwise (small windows, or a whole number that would leave a wide border) it uses the exact

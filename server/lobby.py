@@ -90,8 +90,8 @@ def _clean_curses(value):
 MAX_SEED = C.MAX_SEED
 
 
-def _clean_seed(value):
-    """The map seed a host asks for: None for a fresh random map each battle, else a whole number from 0 to MAX_SEED.
+def _clean_seed(value, limit=MAX_SEED, what="map"):
+    """The seed a player asks for: None for a fresh random one (a new map each battle), else a whole number from 0 to `limit`.
 
     Digits typed into a text box arrive as a string, so a string of digits is accepted too; empty means random.
     """
@@ -99,8 +99,8 @@ def _clean_seed(value):
         return None
     if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
         value = int(value.strip())
-    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_SEED:
-        raise Rejected(f"A seed is a whole number from 0 to {MAX_SEED}, or empty for a random map.")
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= limit:
+        raise Rejected(f"A seed is a whole number from 0 to {limit}, or empty for a random {what}.")
     return value
 
 
@@ -109,7 +109,7 @@ def _clean_citadel(value):
     or a seed for a generated one."""
     if isinstance(value, str) and value.strip().casefold() == "classic":
         return "classic"
-    return _clean_seed(value)
+    return _clean_seed(value, C.MAX_CITADEL_SEED, "citadel")
 
 
 class Room:

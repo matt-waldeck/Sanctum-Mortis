@@ -78,6 +78,12 @@ class Enemy:
         self.dead = False
 
 
+def _auto_citadel(map_seed, seat):
+    """A random citadel seed for a seat, from the newest generator, made from the map seed so a replayed map brings it back."""
+    newest = (C.CITADEL_VERSIONS - 1) * C.CITADEL_SPAN
+    return newest + random.Random(f"citadel:{map_seed}:{seat}").randrange(C.CITADEL_SPAN)
+
+
 def citadel_designs(map_seed, names, pvp, choices):
     """What each citadel on the map looks like: "classic" (the original) or the seed of a generated one, in citadel order.
 
@@ -86,12 +92,12 @@ def citadel_designs(map_seed, names, pvp, choices):
     citadel and it takes the host's pick (the first name), automatic meaning the original. Drawing a seed is the client's job.
     """
     for choice in choices.values():
-        if not (choice is None or choice == "classic" or (isinstance(choice, int) and not isinstance(choice, bool) and 0 <= choice <= C.MAX_SEED)):
+        if not (choice is None or choice == "classic" or (isinstance(choice, int) and not isinstance(choice, bool) and 0 <= choice <= C.MAX_CITADEL_SEED)):
             raise ValueError("Bad citadel.")
     if not pvp:
         pick = choices.get(names[0])
         return ["classic" if pick is None else pick]
-    return [random.Random(f"citadel:{map_seed}:{i}").randint(0, C.MAX_SEED) if choices.get(n) is None else choices[n] for i, n in enumerate(names)]
+    return [_auto_citadel(map_seed, i) if choices.get(n) is None else choices[n] for i, n in enumerate(names)]
 
 
 class Game:
