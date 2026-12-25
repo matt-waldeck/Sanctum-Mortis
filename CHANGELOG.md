@@ -22,11 +22,16 @@ the server sends far less data.
   the default padding; primary buttons, the upgrade buttons and others grew or shrank when clicked. A pressed button now flips its bevel
   and shades its top without touching its box.
 - **Seed option.** The war room has a Seed row (host types, everyone else reads it). Empty means a new random map each battle, as before.
-  A seed is a whole number from 0 to 2147483647, the same range the game generates, so any seed shown under the map info can be typed
-  back in. The same seed, battlefield size and mode always make the same map (in PvP, with the same number of players). The server
+  A seed is a whole number up to the server's limit (2147483647 today; it is sent in the welcome as `maxMapSeed`), so any seed shown
+  under the map info can be typed back in. The same seed, battlefield size and mode always make the same map (in PvP, with the same number of players). The server
   refuses anything else, and `start` can carry a seed for one battle like its other options.
 - **The gauge only shows tracks a tower has.** A Tithe Shrine shows one row, a Null Obelisk two, instead of dim slots for upgrades they
   can never buy. (The upgrade panel already left those buttons out.)
+- **Map seeds are versioned.** A seed someone saves makes the same map for ever, however the game changes. The map generator is now a
+  list of frozen versions: `server/mapgen_v0.py` is the generator exactly as it was (every existing seed still makes the same map,
+  checked against 144 maps before and after), `server/mapgen.py` routes a seed to the version that owns it, and a new version is a
+  copy of the newest. The version is part of the seed number, so reusing a seed is all it takes. Fingerprints of real maps in
+  `tests/test_mapgen_versions.py` fail if a shipped version is ever edited.
 - **Generated citadels.** Every defender can have a citadel made from a seed (`static/citadels.js`): the seed picks the floor, the four
   corner towers, the keep, an emblem, a door, the materials and the roof colour, so the same seed gives the same citadel on every
   machine. Each keeps the original's footprint, its owner-coloured border and owner-coloured pennants, so whose citadel it is still

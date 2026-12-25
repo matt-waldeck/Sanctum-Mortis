@@ -28,6 +28,7 @@ sanctum-mortis/
 │   ├── __main__.py
 │   ├── content.py
 │   ├── mapgen.py
+│   ├── mapgen_v0.py
 │   ├── game.py
 │   ├── lobby.py
 │   └── web.py
@@ -97,7 +98,8 @@ whatever the session reached. They show the pixel renderer and interface.
 | `__init__.py` | yes | Marks the package and holds the version. | `__version__` | |
 | `__main__.py` | yes | Entry point. | `main()`: reads `HOST` and `PORT`, starts the server and housekeeping, logs the version, shuts down on SIGINT or SIGTERM. | `__init__`, `lobby`, `web` |
 | `content.py` | yes | All balance data. Edit here to tune. | Constants (players, lives, money, timers, strike, difficulties); `TOWERS` (base stats plus speed and power tracks), `TROOPS`, `ENEMIES`, `WAVES`, `PVP_*`; `tower_stats()`, `troop_stats()`, `upgrade_cost()`, `wave_hp_multiplier()`, `pvp_wave_hp_multiplier()`, `player_scaling()`, `income_multiplier()` (`SMALL_GAME_INCOME`). | none |
-| `mapgen.py` | yes | Random battlefields from a seed. | `generate(seed=None, options=None, players=None)` (players makes a PvP map: `_try_network`, `_finish_pvp`, `_claims`, `PVP_SPEC`), `clean_options`, `SIZES`, `OPTIONS`, `new_seed()`, tile characters, `BIOMES`, lattice walk (`_walk`, `_lanes`, `_branch`). | none |
+| `mapgen.py` | yes | Entry point for battlefields; picks the generator version a seed belongs to. | `generate(seed=None, options=None, players=None)`, `new_seed()`, `GENERATORS`, `SPAN`, `MAX_SEED`; `clean_options`, `SIZES`, `OPTIONS`, `BIOMES` and the tile characters come from the newest generator. Seeds carry the version: generator N owns seeds from N * 2^31. | `mapgen_v0` |
+| `mapgen_v0.py` | yes | **Frozen.** Version 0 of the map generator: the maps every seed made so far. Never edit; copy it as the next version. | `generate`, `clean_options`, `SIZES`, `OPTIONS`, `new_seed()`, tile characters, `BIOMES`, lattice walk (`_walk`, `_lanes`, `_branch`), PvP (`_try_network`, `_finish_pvp`, `_claims`, `PVP_SPEC`). | none |
 | `game.py` | yes | Authoritative simulation. No I/O, no clock. | `Game` (actions: `build`, `upgrade` (speed or power track), `sell`, `set_mode`, `gift`, `strike`, `call_wave`, `send_troop`, `upgrade_troop`, `add_player`; `tick(dt)`; `snapshot()`; `drain_events()`), `Player`, `Tower`, `Enemy`, `Rejected`. | `content`, `mapgen` |
 | `lobby.py` | yes | Names, rooms, protocol, real-time loop. | `Lobby` (`connect`, `disconnect`, `receive`, `_dispatch`, `_hello`, `housekeeping`), `Room` (`start`, `_run`, `broadcast`, `_compact` (changed-only state), `_note_work`), `Session` (rate limit), `clean_name()`. | `content`, `game` |
 | `web.py` | yes | HTTP and WebSocket on asyncio. | `Server.handle`, `WebSocket` (framing, ping, limits, permessage-deflate), `FILES` and `AUDIO_ASSETS` static whitelists (served with ETag and gzip), `accept_key()`, `encode_frame()`, `negotiate_deflate()`, `unmask()`. | `__init__` (given a `Lobby`) |

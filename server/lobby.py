@@ -87,7 +87,7 @@ def _clean_curses(value):
     return [k for k in C.CURSES if k in value]
 
 
-MAX_SEED = C.MAX_SEED
+MAX_SEED = mapgen.MAX_SEED  # map seeds carry the version of the map generator, see mapgen.py
 
 
 def _clean_seed(value, limit=MAX_SEED, what="map"):
@@ -411,7 +411,7 @@ class Lobby:
             "maxRank": C.MAX_RANK, "pvpHealth": C.PVP_CITADEL_HEALTH,
             "maxPlayers": C.MAX_PLAYERS, "palette": C.PALETTE, "sellRefund": C.SELL_REFUND, "curses": C.CURSES,
             "relicBonus": C.RELIC_RANGE_BONUS, "strikeCooldown": C.STRIKE_COOLDOWN,
-            "strikeRadius": C.STRIKE_RADIUS}})
+            "strikeRadius": C.STRIKE_RADIUS, "maxMapSeed": mapgen.MAX_SEED}})
         s.send(self._room_list())
 
     def _create(self, s):

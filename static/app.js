@@ -187,15 +187,14 @@ function pushSettings() {
     map: { size: $("map-size").value }, privacy,
     curses: [...document.querySelectorAll("#curse-list input:checked")].map(b => b.dataset.curse) };
   const seed = $("seed").value.trim();
-  if (+seed > MAX_SEED) { toast(`A seed is a number up to ${MAX_SEED}.`); $("seed").value = room.settings.seed == null ? "" : room.settings.seed; }
+  if (+seed > content.maxMapSeed) { toast(`A seed is a number up to ${content.maxMapSeed}.`); $("seed").value = room.settings.seed == null ? "" : room.settings.seed; }
   else msg.seed = seed; // empty: a new random map each battle
   if (privacy === "private" && pw) msg.password = pw;
   send(msg);
   if (msg.password) { roomPassword = pw; $("room-password").value = ""; }
   if (privacy !== "private") roomPassword = null;
 }
-const MAX_SEED = 2 ** 31 - 1; // the biggest seed the server accepts, and the biggest it makes
-$("seed").oninput = e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10); }; // digits only, so a pasted "Seed: 123" still works
+$("seed").oninput = e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 12); }; // digits only, so a pasted "Seed: 123" still works
 $("seed").onchange = pushSettings;
 $("seed").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
 for (const id of ["difficulty", "map-size", "mode", "privacy"]) $(id).onchange = () => {

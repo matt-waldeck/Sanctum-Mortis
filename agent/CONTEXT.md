@@ -301,17 +301,35 @@ them.
 
 Tile characters: `.` ground, `#` path, `x` blocked, `*` relic.
 
-`generate(seed, options)` is deterministic: a seed reproduces a map only together
-with its options. The server logs both when a battle starts, and the header shows
-the size and seed. There is no way to enter a seed from the UI. **Changing
-`mapgen.py` changes what existing seeds produce**; `tests/test_game.py` checks
-that medium maps still have their original shape, but not their exact contents.
+`generate(seed, options)` is deterministic: a seed reproduces a map together with
+its size and, in PvP, its player count. The server logs them when a battle starts,
+the map info shows the seed, and the host can type one into the Seed row of the
+room options to replay a map. **Map seeds are versioned** (see "Map seeds and
+versions" below), so a seed keeps making the same map even as the generator
+changes; `tests/test_mapgen_versions.py` pins that with fingerprints of real maps.
 
 Verified over 1000 seeds per size: generation never fails and takes under 15 ms in
 the worst case. Mean main-lane length is about 43, 66 and 117 tiles for small,
 medium and large.
 
-**Add a map option:** add an entry to `mapgen.OPTIONS` (default and allowed
+**Map seeds and versions.** `mapgen.py` is only the entry point. The generators are
+frozen files (`mapgen_v0.py` today) listed in `mapgen.GENERATORS`, and generator N owns
+the seeds from N * 2^31 up, so version 0 owns 0 to 2147483647: every seed made so far.
+`generate` splits the seed, hands the part inside the block to its generator, and
+reports the whole seed back so it can be typed in again. **Never edit a shipped
+generator**, not even for a bug: copy the newest as `mapgen_v1.py`, change the copy
+and append it. New random seeds, and PvP's Random, then come from the newest
+generator while older seeds are untouched. The fingerprints in
+`tests/test_mapgen_versions.py` fail if a shipped generator's output changes; add a
+row for each new version. Limits: a bug in a frozen generator stays in its seeds
+(a version could be retired by refusing it in `generate`); the options belong to
+the generator, so a new size or option added in a later version is refused with an
+older seed rather than guessed; and the map is only the layout, so the same seed
+can play differently after balance or wave changes, and look different after a
+change to the painters in `terrain.js`.
+
+**Add a map option:** this changes how maps are made, so it goes in a **new generator
+version** (see above). In that copy add an entry to `OPTIONS` (default and allowed
 values), read it in `generate` / `_try_generate`, add a row next to
 `#map-size` in the room options in `index.html` (a dropdown plus its `.opt-value` text for non-hosts), read it in
 `renderRoom` and include it in the `map` object that `pushSettings` in `app.js` sends with `settings`. Validation, the protocol and the log line pick it up automatically.
@@ -335,7 +353,7 @@ message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py`
 | `join` | `room` (int), `password` (string, optional) | Refused with "Wrong password." for a private room; a solo room refuses everyone except a player already seated in its running battle. |
 | `colour` | `colour` (int, an index into the palette) | Any member, not while a battle is running. Refused if another member has it. |
 | `citadel` | `design`: `null` (automatic), `"classic"` (the original) or a citadel seed (int or digit string, 0 to `content.MAX_CITADEL_SEED`) | Any member, not while a battle is running. Kept on the session (`Session.citadel`), copied into the battle at `start`; see Citadel designs. |
-| `settings` | any of `difficulty`, `mode`, `map` (object), `curses` (list of ids from `content.CURSES`, duplicates allowed, stored in curse order), `privacy` (`public`, `private`, `solo`), `password`, `seed` (a whole number 0 to `content.MAX_SEED`, or empty or null for a new random map each battle) | Host only, not while a battle is running. Validated as a whole: a refused message changes nothing. `private` needs a password (1 to 32 characters) in this message or already set. Leaving `private` forgets the password. |
+| `settings` | any of `difficulty`, `mode`, `map` (object), `curses` (list of ids from `content.CURSES`, duplicates allowed, stored in curse order), `privacy` (`public`, `private`, `solo`), `password`, `seed` (a whole number 0 to `mapgen.MAX_SEED`, or empty or null for a new random map each battle) | Host only, not while a battle is running. Validated as a whole: a refused message changes nothing. `private` needs a password (1 to 32 characters) in this message or already set. Leaving `private` forgets the password. |
 | `leave` | | |
 | `chat` | `text` | Whitespace collapsed, cut at 200 characters. |
 | `start` | `difficulty`, `mode` (`campaign`, `endless` or `pvp`), `map` (object, e.g. `{"size": "large"}`), `curses` (list), `seed`, all optional | Host only. Also restarts after a finished battle. Missing fields take the room's `settings` (veteran, campaign, medium until the host changes them); fields present override them for this battle only. Unknown values or keys are rejected with an `error`. The browser sends none and relies on the room's settings. |
@@ -354,7 +372,7 @@ message changes in a way an old `app.js` cannot cope with.** `tests/test_net.py`
 
 | `t` | Fields |
 |---|---|
-| `welcome` | `name`, `protocol`, `content` (towers, enemies, maxWaves, maxPlayers, sellRefund, relicBonus, strikeCooldown, strikeRadius) |
+| `welcome` | `name`, `protocol`, `content` (towers, enemies, maxWaves, maxPlayers, sellRefund, relicBonus, strikeCooldown, strikeRadius, maxMapSeed) |
 | `rooms` | `rooms`: `[{id, title, players, status, wave, locked}]`, sent to clients not in a room. Solo rooms are left out. `locked` means private. |
 | `room` | `id`, `title`, `host`, `status` (`waiting`, `playing`, `over`), `players`, `colours` (palette index for each of `players`, same order), `citadels` (each player's pick, same order: `null`, `"classic"` or a seed), `settings` (`difficulty`, `mode`, `map`, `privacy`, `curses`, `seed`), `locked`; `you` on the joiner's first copy. The password is never sent. |
 | `left` | |
@@ -518,7 +536,8 @@ connected.
   owns the seeds from N * 2^31 up, so a saved seed keeps making the same citadel. Never edit a shipped version: copy it as the next
   entry, raise `content.CITADEL_VERSIONS` to match, and Random and automatic will use the new one. `tests/test_browser.py` holds
   fingerprints of a few seeds that fail if a shipped version changes, and checks the client and server agree on the version count.
-  Map seeds are not versioned: changing `mapgen.py` or the rules changes what an old map seed makes.
+  Map seeds are versioned the same way (`mapgen.py`, `tests/test_mapgen_versions.py`), so PvP's seat citadels, which are derived
+  from the map seed, also stay the same on a replayed map.
 
 ---
 
