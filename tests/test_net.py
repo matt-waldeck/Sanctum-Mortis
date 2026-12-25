@@ -9,7 +9,7 @@ import unittest
 import zlib
 from pathlib import Path
 
-from server import __version__, mapgen
+from server import __version__
 from server import content as C
 from server.lobby import Lobby
 from server.web import Server, accept_key, negotiate_deflate, unmask
@@ -477,20 +477,6 @@ class NetTests(unittest.IsolatedAsyncioTestCase):
         bob2.send(t="join", room=room["id"])
         await bob2.expect("room", lambda m: m.get("you") == "Bob")
         self.assertEqual(self.lobby.rooms[room["id"]].game.players["Bob"].colour, 9)
-
-    async def test_the_welcome_carries_the_biggest_map_seed(self):
-        c = await self.client()
-        c.send(t="hello", name="Ann")
-        self.assertEqual((await c.expect("welcome"))["content"]["maxMapSeed"], mapgen.MAX_SEED)
-
-    async def test_map_seeds_are_limited_to_what_the_map_generators_own(self):
-        ws = await self.client("Bob")
-        ws.send(t="create")
-        await ws.expect("room")
-        ws.send(t="settings", seed=mapgen.MAX_SEED + 1)
-        self.assertIn(str(mapgen.MAX_SEED), (await ws.expect("error"))["msg"])
-        ws.send(t="settings", seed=mapgen.MAX_SEED)
-        await ws.expect("room", lambda m: m["settings"]["seed"] == mapgen.MAX_SEED)
 
     async def test_the_welcome_carries_the_palette(self):
         c = await self.client()

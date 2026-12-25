@@ -3,6 +3,7 @@
 # Bump when the messages between client and server change in a way an old app.js
 # cannot cope with. The server sends it in `welcome`; the client warns on a mismatch.
 PROTOCOL = 8
+MAX_SEED = 2**31 - 1  # the biggest map seed: what mapgen.new_seed() can make, so any seed shown in a battle can be typed back in
 # Citadel seeds carry the version of the citadel generator in static/citadels.js: generator N owns the seeds from N * CITADEL_SPAN up.
 # Raise CITADEL_VERSIONS when a new generator is added there (a test checks the two agree).
 CITADEL_VERSIONS = 1
